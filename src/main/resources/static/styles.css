@@ -583,7 +583,7 @@ table {
 th, td {
     border: none;
     border-bottom: 1px solid var(--border-soft);
-    padding: 12px 14px;
+    padding: 12px 10px;
     text-align: left;
     vertical-align: middle;
 }
@@ -856,7 +856,7 @@ tfoot td {
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 100;
+    z-index: 9999;
     padding: 16px;
     animation: fadeIn 0.2s ease;
 }

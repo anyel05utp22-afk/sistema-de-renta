@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sistema Web "Edificio La Cruceta" - Cuotas de Mantenimiento</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261130">
 </head>
 <body>
     <div id="root"></div>
@@ -245,6 +245,50 @@ function PiePagina() {
             Residencial La Cruceta, Surco · {new Date().getFullYear()}
         </footer>
     );
+}
+
+/** Modal de comprobantes montado con Portal en document.body para mostrarse siempre centrado en pantalla. */
+function ModalComprobante({ visor, onCerrar }) {
+    useEffect(() => {
+        if (!visor) return;
+        const onKey = (e) => { if (e.key === "Escape") onCerrar(); };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [visor, onCerrar]);
+
+    if (!visor) return null;
+    const contenido = (
+        <div className="modal-backdrop" onClick={onCerrar} role="dialog" aria-modal="true" aria-label={visor.titulo || "Comprobante"}>
+            <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-head">
+                    <h3>{visor.titulo || "Comprobante de pago"}</h3>
+                    <div className="acciones">
+                        {visor.blobUrl && (
+                            <a className="btn chico" href={visor.blobUrl} download={visor.nombre}>Descargar</a>
+                        )}
+                        <button type="button" className="btn chico blanco" onClick={onCerrar}>Cerrar</button>
+                    </div>
+                </div>
+                <div className="modal-body">
+                    {visor.cargando ? (
+                        <div className="cargando-box" style={{ alignItems: "center", padding: "48px 16px" }}>
+                            <div className="cargando-cab">
+                                <span className="spinner" aria-hidden="true" />
+                                <span>Cargando comprobante...</span>
+                            </div>
+                        </div>
+                    ) : visor.error ? (
+                        <Alerta tipo="error" titulo="No se pudo abrir el comprobante">{visor.error}</Alerta>
+                    ) : visor.contentType && visor.contentType.includes("pdf") ? (
+                        <iframe src={visor.blobUrl} title="Visor de comprobante PDF" />
+                    ) : (
+                        <img src={visor.blobUrl} alt="Comprobante de pago" />
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+    return ReactDOM.createPortal ? ReactDOM.createPortal(contenido, document.body) : contenido;
 }
 
 function InputContrasena(props) {
@@ -968,15 +1012,21 @@ function ListaPagos({ usuario, ir, params }) {
     };
 
     const verComprobante = async (p) => {
+        const titulo = `Comprobante — ${p.unidad} (${periodoTexto(p.periodo)})`;
+        if (visor && visor.blobUrl) URL.revokeObjectURL(visor.blobUrl);
         setCargandoComp(true);
         setRes(null);
+        setVisor({ cargando: true, titulo });
         try {
             const data = await API.obtenerComprobante(p.id_comprobante);
             setVisor({
                 ...data,
-                titulo: `Comprobante — ${p.unidad} (${periodoTexto(p.periodo)})`,
+                cargando: false,
+                titulo,
             });
-        } catch (e) { setRes({ ok: false, mensaje: e.message }); }
+        } catch (e) {
+            setVisor({ cargando: false, error: e.message, titulo });
+        }
         setCargandoComp(false);
     };
 
@@ -1014,26 +1064,7 @@ function ListaPagos({ usuario, ir, params }) {
                 </div>
             </>}
             <Resultado res={res} />
-            {visor && (
-                <div className="modal-backdrop" onClick={cerrarVisor}>
-                    <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-                        <div className="modal-head">
-                            <h3>{visor.titulo}</h3>
-                            <div className="acciones">
-                                <a className="btn chico verde" href={visor.blobUrl} download={visor.nombre}>Descargar</a>
-                                <button type="button" className="btn chico gris" onClick={cerrarVisor}>Cerrar</button>
-                            </div>
-                        </div>
-                        <div className="modal-body">
-                            {visor.contentType.includes("pdf") ? (
-                                <iframe src={visor.blobUrl} title="Visor de comprobante PDF" />
-                            ) : (
-                                <img src={visor.blobUrl} alt="Comprobante de pago" />
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
+            <ModalComprobante visor={visor} onCerrar={cerrarVisor} />
             {rechazo && (
                 <Alerta tipo="warn" titulo={"Rechazar comprobante de pago #" + rechazo.id}>
                     <textarea rows="2" placeholder="Motivo del rechazo (obligatorio)" value={rechazo.motivo}
@@ -1436,16 +1467,20 @@ function AlertasSeguridad() {
     }, [visor]);
 
     const verBoleta = async (s) => {
+        const titulo = `Boleta de pago de prueba — ${s.usuario} (${s.unidad || s.correo})`;
+        if (visor && visor.blobUrl) URL.revokeObjectURL(visor.blobUrl);
         setCargandoComp(true);
         setRes(null);
+        setVisor({ cargando: true, titulo });
         try {
             const data = await API.obtenerComprobanteRecuperacion(s.id_solicitud);
             setVisor({
                 ...data,
-                titulo: `Boleta de pago de prueba — ${s.usuario} (${s.unidad || s.correo})`,
+                cargando: false,
+                titulo,
             });
         } catch (e) {
-            setRes({ ok: false, mensaje: e.message });
+            setVisor({ cargando: false, error: e.message, titulo });
         }
         setCargandoComp(false);
     };
@@ -1489,26 +1524,7 @@ function AlertasSeguridad() {
             </Alerta>
             <Resultado res={res} />
 
-            {visor && (
-                <div className="modal-backdrop" onClick={cerrarVisor}>
-                    <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-                        <div className="modal-head">
-                            <h3>{visor.titulo}</h3>
-                            <div className="acciones">
-                                <a className="btn chico verde" href={visor.blobUrl} download={visor.nombre}>Descargar</a>
-                                <button type="button" className="btn chico gris" onClick={cerrarVisor}>Cerrar</button>
-                            </div>
-                        </div>
-                        <div className="modal-body">
-                            {visor.contentType.includes("pdf") ? (
-                                <iframe src={visor.blobUrl} title="Boleta de pago de prueba PDF" />
-                            ) : (
-                                <img src={visor.blobUrl} alt="Boleta de pago de prueba" />
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
+            <ModalComprobante visor={visor} onCerrar={cerrarVisor} />
 
             {rechazo && (
                 <Alerta tipo="warn" titulo={"Rechazar solicitud #" + rechazo.id}>
