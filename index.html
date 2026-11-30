@@ -1174,10 +1174,6 @@ function Dashboard({ ir }) {
                         <span>Deuda vencida ({d.cuotas_vencidas} cuotas)</span>
                         <strong style={{ color: "#b91c1c" }}>{soles(d.deuda_vencida)}</strong>
                     </div>
-                    <div className="kpi alerta-kpi">
-                        <span>Saldo pendiente total acumulado</span>
-                        <strong>{soles(d.saldo_pendiente_acumulado)}</strong>
-                    </div>
                 </div>
 
                 <div className="acciones">
@@ -2719,7 +2715,7 @@ function Login({ alEntrar }) {
                     </div>
                 ) : (
                     <form onSubmit={entrar}>
-                        <h2>Iniciar Sesión (RF-003)</h2>
+                        <h2>Iniciar Sesión</h2>
                         <Resultado res={res} />
                         <Campo label="Correo Electrónico / Usuario:">
                             <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="correo@ejemplo.com" />

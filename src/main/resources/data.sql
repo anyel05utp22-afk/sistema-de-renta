@@ -104,36 +104,35 @@ INSERT IGNORE INTO concepto_cobro (id_concepto, nombre_concepto, tipo_concepto, 
 
 -- ---------------------------------------------------------------------
 -- Cuotas de Agosto, Septiembre y Octubre 2026 para los 20 departamentos
+-- Solo quedan 2 morosos (> 30 dias: dptos 303 y 403 en 2026-09)
+-- y 4 deudores (<= 30 dias: dptos 103, 104, 202 y 203 en 2026-10).
 -- ---------------------------------------------------------------------
 INSERT IGNORE INTO cuota (id_unidad, periodo, fecha_emision, fecha_vencimiento, estado_cuota)
-SELECT id_unidad, '2026-08', '2026-08-01', '2026-08-31',
-       CASE WHEN id_unidad = 7 THEN 'VENCIDA' ELSE 'PAGADA' END
+SELECT id_unidad, '2026-08', '2026-08-01', '2026-08-31', 'PAGADA'
 FROM unidad;
 
 INSERT IGNORE INTO cuota (id_unidad, periodo, fecha_emision, fecha_vencimiento, estado_cuota)
 SELECT id_unidad, '2026-09', '2026-09-01', '2026-09-30',
-       CASE WHEN id_unidad IN (7, 11, 15) THEN 'VENCIDA'
-            WHEN id_unidad = 10 THEN 'PENDIENTE'
-            ELSE 'PAGADA' END
+       CASE WHEN id_unidad IN (11, 15) THEN 'VENCIDA' ELSE 'PAGADA' END
 FROM unidad;
 
 INSERT IGNORE INTO cuota (id_unidad, periodo, fecha_emision, fecha_vencimiento, estado_cuota)
 SELECT id_unidad, '2026-10', '2026-10-01',
        CASE
-           WHEN id_unidad IN (16, 19) THEN '2026-10-15'
-           WHEN id_unidad = 3 THEN '2026-11-20'
-           WHEN id_unidad = 4 THEN '2026-11-17'
-           WHEN id_unidad = 6 THEN '2026-11-13'
+           WHEN id_unidad = 3 THEN '2026-11-24'
+           WHEN id_unidad = 4 THEN '2026-11-20'
+           WHEN id_unidad = 6 THEN '2026-11-16'
+           WHEN id_unidad = 7 THEN '2026-11-12'
            ELSE '2026-10-31'
        END,
-       CASE WHEN id_unidad IN (1, 2, 17) THEN 'PAGADA' ELSE 'PENDIENTE' END
+       CASE WHEN id_unidad IN (3, 4, 6, 7) THEN 'VENCIDA' ELSE 'PAGADA' END
 FROM unidad;
 
--- Ajuste idempotente de vencimientos de prueba (morosos > 30 dias y deudores con pocos dias de retraso)
-UPDATE cuota SET fecha_vencimiento = '2026-10-15', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad IN (16, 19) AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-20', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 3 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-17', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 4 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-13', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 6 AND estado_cuota <> 'PAGADA';
+-- Ajuste idempotente de vencimientos para los 4 deudores (<= 30 dias de retraso)
+UPDATE cuota SET fecha_vencimiento = '2026-11-24', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 3 AND estado_cuota <> 'PAGADA';
+UPDATE cuota SET fecha_vencimiento = '2026-11-20', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 4 AND estado_cuota <> 'PAGADA';
+UPDATE cuota SET fecha_vencimiento = '2026-11-16', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 6 AND estado_cuota <> 'PAGADA';
+UPDATE cuota SET fecha_vencimiento = '2026-11-12', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 7 AND estado_cuota <> 'PAGADA';
 
 -- Desglose por departamento:
 --   - Conceptos 1..6 (S/. 2,094.00) se dividen entre 20 dptos = S/. 104.70 redondeado a S/. 105.00
@@ -161,7 +160,7 @@ CROSS JOIN (
 -- ---------------------------------------------------------------------
 -- Pagos (solo YAPE o EFECTIVO)
 -- ---------------------------------------------------------------------
--- Agosto: pagaron todos menos Dpto. 203 (id_unidad = 7)
+-- Agosto: pagaron los 20 departamentos
 INSERT IGNORE INTO pago (id_pago, id_cuota, id_usuario, fecha_pago, monto_pagado, metodo_pago, nro_operacion, estado_pago)
 SELECT 100 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-08-25',
        (SELECT SUM(d.monto_concepto) FROM detalle_cuota d WHERE d.id_cuota = c.id_cuota),
@@ -169,19 +168,19 @@ SELECT 100 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-08-25',
        CASE MOD(c.id_unidad, 2) WHEN 0 THEN CONCAT('YAPE-8', LPAD(c.id_unidad, 4, '0')) ELSE CONCAT('0040', LPAD(c.id_unidad, 2, '0')) END,
        'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-08' AND c.id_unidad <> 7;
+WHERE c.periodo = '2026-08';
 
--- Septiembre: validados la mayoria; Dpto. 302 (id_unidad = 10) en revision; 7, 11, 15 vencidos
+-- Septiembre: pagaron 18 departamentos; solo 2 morosos (> 30 dias): Dpto. 303 (11) y Dpto. 403 (15)
 INSERT IGNORE INTO pago (id_pago, id_cuota, id_usuario, fecha_pago, monto_pagado, metodo_pago, nro_operacion, estado_pago)
 SELECT 200 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-09-25',
        (SELECT SUM(d.monto_concepto) FROM detalle_cuota d WHERE d.id_cuota = c.id_cuota),
        CASE MOD(c.id_unidad, 2) WHEN 0 THEN 'YAPE' ELSE 'EFECTIVO' END,
        CASE MOD(c.id_unidad, 2) WHEN 0 THEN CONCAT('YAPE-9', LPAD(c.id_unidad, 4, '0')) ELSE CONCAT('0041', LPAD(c.id_unidad, 2, '0')) END,
-       CASE WHEN c.id_unidad = 10 THEN 'EN_REVISION' ELSE 'VALIDADO' END
+       'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-09' AND c.id_unidad NOT IN (7, 11, 15);
+WHERE c.periodo = '2026-09' AND c.id_unidad NOT IN (11, 15);
 
--- Octubre: Dptos. 101 (1), 102 (2) y 501 Maria Lozano (17) validados; Dpto. 201 (5) en revision
+-- Octubre: pagaron 16 departamentos; solo 4 deudores (<= 30 dias): Dptos. 103 (3), 104 (4), 202 (6) y 203 (7)
 INSERT IGNORE INTO pago (id_pago, id_cuota, id_usuario, fecha_pago, monto_pagado, metodo_pago, nro_operacion, estado_pago)
 SELECT 300 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-10-25',
        (SELECT SUM(d.monto_concepto) FROM detalle_cuota d WHERE d.id_cuota = c.id_cuota),
@@ -189,9 +188,9 @@ SELECT 300 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-10-25',
        CASE WHEN c.id_unidad = 17 THEN '004148'
             WHEN MOD(c.id_unidad, 2) = 0 THEN CONCAT('YAPE-10', LPAD(c.id_unidad, 3, '0'))
             ELSE CONCAT('0041', LPAD(30 + c.id_unidad, 2, '0')) END,
-       CASE WHEN c.id_unidad = 5 THEN 'EN_REVISION' ELSE 'VALIDADO' END
+       'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-10' AND c.id_unidad IN (1, 2, 5, 17);
+WHERE c.periodo = '2026-10' AND c.id_unidad NOT IN (3, 4, 6, 7);
 
 -- Comprobantes (apuntan a la boleta individual de pago de cada propietario)
 INSERT IGNORE INTO comprobante (id_comprobante, id_pago, archivo, fecha_carga, estado_validacion, observacion)
