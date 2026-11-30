@@ -108,10 +108,11 @@ const { useState, useEffect, useCallback } = React;
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
     "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const MESES_CORTO = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 function soles(n) {
     const v = Number(n || 0);
-    return "S/. " + v.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return "S/ " + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function periodoTexto(p) {
@@ -123,7 +124,20 @@ function periodoTexto(p) {
 function fechaTexto(f) {
     if (!f) return "";
     const [a, m, d] = f.substring(0, 10).split("-");
-    return `${d}/${m}/${a}`;
+    const mes = MESES_CORTO[Number(m) - 1] || m;
+    return `${Number(d)} ${mes} ${a}`;
+}
+
+function rolTexto(rol) {
+    if (!rol) return "";
+    const map = {
+        ADMINISTRADOR: "Administrador",
+        PROPIETARIO: "Propietario",
+        RESIDENTE: "Residente",
+        JUNTA: "Junta directiva",
+        "JUNTA DIRECTIVA": "Junta directiva",
+    };
+    return map[String(rol).toUpperCase()] || (rol.charAt(0).toUpperCase() + rol.slice(1).toLowerCase());
 }
 
 function hoyISO() {
@@ -159,17 +173,77 @@ function Alerta({ tipo, titulo, children }) {
 function Resultado({ res }) {
     if (!res) return null;
     return res.ok
-        ? <Alerta tipo="ok" titulo={res.titulo || "¡Operación exitosa!"}>{res.mensaje}</Alerta>
-        : <Alerta tipo="error" titulo={res.titulo || "¡Error en los datos!"}>{res.mensaje}</Alerta>;
+        ? <Alerta tipo="ok" titulo={res.titulo || "Operación completada"}>{res.mensaje}</Alerta>
+        : <Alerta tipo="error" titulo={res.titulo || "Revisa los datos ingresados"}>{res.mensaje}</Alerta>;
 }
 
-function Campo({ label, children, className, ayuda }) {
+function Campo({ label, children, className, ayuda, error, requerido }) {
+    const textoLabel = typeof label === "string" ? label.replace(/:\s*$/, "") : label;
     return (
         <div className={className}>
-            <label>{label}</label>
+            <label>
+                {textoLabel}
+                {requerido && <span className="req" aria-hidden="true">*</span>}
+            </label>
             {children}
-            {ayuda && <div className="ayuda">{ayuda}</div>}
+            {error ? <div className="error-campo">{error}</div> : ayuda && <div className="ayuda">{ayuda}</div>}
         </div>
+    );
+}
+
+function LogoEdificio({ size = 22 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="2" />
+            <path d="M9 21v-4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4" />
+            <path d="M8 7h2M14 7h2M8 11h2M14 11h2" />
+        </svg>
+    );
+}
+
+function IconoMenu({ id }) {
+    const p = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.85, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" };
+    switch (id) {
+        case "dashboard":
+            return <svg {...p}><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>;
+        case "seguridad":
+            return <svg {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M12 8v4" /><path d="M12 16h.01" /></svg>;
+        case "rendicion":
+            return <svg {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></svg>;
+        case "movimientos":
+            return <svg {...p}><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></svg>;
+        case "morosidad":
+            return <svg {...p}><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>;
+        case "cuotas":
+            return <svg {...p}><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>;
+        case "pagos":
+            return <svg {...p}><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></svg>;
+        case "registrar-pago":
+            return <svg {...p}><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" /></svg>;
+        case "constancias":
+            return <svg {...p}><path d="M4 2v20l3-2 2 2 3-2 3 2 2-2 3 2V2l-3 2-2-2-3 2-3-2-2 2-3-2z" /><path d="M8 9h8" /><path d="M8 13h6" /></svg>;
+        case "estado":
+            return <svg {...p}><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4z" /></svg>;
+        case "conceptos":
+            return <svg {...p}><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>;
+        case "unidades":
+            return <svg {...p}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 21v-4h6v4" /><path d="M8 7h2M14 7h2M8 11h2M14 11h2" /></svg>;
+        case "usuarios":
+            return <svg {...p}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
+        case "perfil":
+            return <svg {...p}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;
+        case "salir":
+            return <svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>;
+        default:
+            return <svg {...p}><circle cx="12" cy="12" r="4" /></svg>;
+    }
+}
+
+function PiePagina() {
+    return (
+        <footer className="footer-app">
+            Residencial La Cruceta, Surco · {new Date().getFullYear()}
+        </footer>
     );
 }
 
@@ -205,21 +279,30 @@ function InputContrasena(props) {
 
 const COLOR_ESTADO = {
     PAGADA: "b-verde", VALIDADO: "b-verde", ACTIVO: "b-verde", ACTIVA: "b-verde", "AL DIA": "b-verde", COMPLETADA: "b-verde",
-    PENDIENTE: "b-amarillo", EN_REVISION: "b-amarillo", DEUDOR: "b-amarillo",
-    APROBADA: "b-azul",
-    VENCIDA: "b-rojo", MOROSO: "b-rojo", RECHAZADO: "b-rojo", RECHAZADA: "b-rojo", ANULADO: "b-gris", INACTIVO: "b-gris", INACTIVA: "b-gris",
+    PENDIENTE: "b-amarillo", DEUDOR: "b-amarillo", "PENDIENTE DE APROBACION": "b-amarillo",
+    EN_REVISION: "b-azul", APROBADA: "b-azul",
+    VENCIDA: "b-rojo", MOROSO: "b-rojo", RECHAZADO: "b-rojo", RECHAZADA: "b-rojo",
+    ANULADO: "b-gris", INACTIVO: "b-gris", INACTIVA: "b-gris",
 };
 const TEXTO_ESTADO = {
-    EN_REVISION: "Pagado en revisión",
-    VALIDADO: "Verificado",
+    PAGADA: "Pagada",
+    PENDIENTE: "Pendiente",
+    EN_REVISION: "En revisión",
+    VALIDADO: "Validado",
     ANULADO: "Anulado",
-    APROBADA: "Aprobada (esperando cambio)",
+    APROBADA: "Aprobada",
     COMPLETADA: "Completada",
+    RECHAZADO: "Rechazado",
     RECHAZADA: "Rechazada",
     DEUDOR: "Deudor (≤ 30 días)",
     MOROSO: "Moroso (> 30 días)",
     "AL DIA": "Al día",
     VENCIDA: "Vencida",
+    ACTIVO: "Activo",
+    ACTIVA: "Activa",
+    INACTIVO: "Inactivo",
+    INACTIVA: "Inactiva",
+    "PENDIENTE DE APROBACION": "Pendiente de aprobación",
 };
 
 function Estado({ valor, diasAtraso, condicionDeuda }) {
@@ -232,17 +315,41 @@ function Estado({ valor, diasAtraso, condicionDeuda }) {
             v = Number(diasAtraso) > 30 ? "MOROSO" : "DEUDOR";
         }
     }
-    const texto = TEXTO_ESTADO[v] || (v.charAt(0) + v.slice(1).toLowerCase());
+    const texto = TEXTO_ESTADO[v] || (v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " "));
     return <span className={"badge " + (COLOR_ESTADO[v] || "b-gris")}>{texto}</span>;
 }
 
 function Cargando({ error }) {
     if (error) return <Alerta tipo="error" titulo="No se pudo cargar la información">{error}</Alerta>;
-    return <p className="vacio">Cargando...</p>;
+    return (
+        <div className="cargando-box" role="status" aria-live="polite">
+            <div className="cargando-cab">
+                <span className="spinner" aria-hidden="true" />
+                <span>Cargando información...</span>
+            </div>
+            <div className="skeleton-line" style={{ width: "85%" }} />
+            <div className="skeleton-line" style={{ width: "65%" }} />
+            <div className="skeleton-line" style={{ width: "75%" }} />
+        </div>
+    );
 }
 
-function FilaVacia({ cols, texto }) {
-    return <tr><td colSpan={cols} className="vacio">{texto || "No hay registros."}</td></tr>;
+function FilaVacia({ cols, texto, ayuda }) {
+    return (
+        <tr>
+            <td colSpan={cols} className="vacio">
+                <div className="estado-vacio">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="9" y1="15" x2="15" y2="15" />
+                    </svg>
+                    <strong>{texto || "Aún no hay registros disponibles"}</strong>
+                    <span>{ayuda || "Prueba ajustando los filtros o registra un nuevo movimiento"}</span>
+                </div>
+            </td>
+        </tr>
+    );
 }
 
 /** Convierte una lista de objetos en un CSV descargable (RF-036 Exportar reporte). */
@@ -341,8 +448,8 @@ function ListaCuotas({ usuario, ir }) {
                         <option value="VENCIDA">Vencida</option>
                     </select>
                 </Campo>
-                {esAdmin && <button className="btn gris" onClick={detectar}>Detectar vencidas</button>}
-                {esGestion && <button className="btn blanco" title="Enviar recordatorio de cobro a todos los pendientes" onClick={recordatorioMasivo}>Recordatorio masivo</button>}
+                {esAdmin && <button className="btn blanco" onClick={detectar}>Detectar vencidas</button>}
+                {esGestion && <button className="btn blanco" title="Registrar recordatorio de cobro para todos los pendientes" onClick={recordatorioMasivo}>Recordatorio masivo</button>}
             </div>
             {!cuotas ? <Cargando error={error} /> : (
                 <div className="tabla-responsive">
@@ -351,35 +458,35 @@ function ListaCuotas({ usuario, ir }) {
                             <tr>
                                 <th>Periodo</th>{esGestion && <th>Unidad</th>}{esGestion && <th>Propietario</th>}
                                 <th>Vence</th><th className="num">Monto</th><th className="num">Pagado</th>
-                                <th className="num">Saldo</th><th>Estado</th><th>Acciones</th>
+                                <th className="num">Saldo</th><th className="col-estado">Estado</th><th>Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {cuotasFiltradas.length === 0 && <FilaVacia cols={9} />}
+                            {cuotasFiltradas.length === 0 && <FilaVacia cols={esGestion ? 9 : 7} texto="Aún no hay cuotas para mostrar" ayuda="Ajusta el periodo o estado seleccionado para ver otras cuotas" />}
                             {cuotasFiltradas.map((c) => (
                                 <tr key={c.id_cuota}>
                                     <td>{periodoTexto(c.periodo)}</td>
                                     {esGestion && <td>{c.unidad}</td>}
                                     {esGestion && <td>{c.propietario || "-"}</td>}
                                     <td>{fechaTexto(c.fecha_vencimiento)}</td>
-                                    <td className="num">{Number(c.monto_total).toFixed(2)}</td>
-                                    <td className="num">{Number(c.monto_pagado).toFixed(2)}</td>
-                                    <td className="num">{Number(c.saldo).toFixed(2)}</td>
-                                    <td>
+                                    <td className="num">{soles(c.monto_total)}</td>
+                                    <td className="num">{soles(c.monto_pagado)}</td>
+                                    <td className="num">{soles(c.saldo)}</td>
+                                    <td className="col-estado">
                                         {Number(c.monto_en_revision) > 0 ? (
-                                            <span className="badge b-amarillo">Pagado en revisión</span>
+                                            <span className="badge b-azul">En revisión</span>
                                         ) : (
                                             <Estado valor={c.estado_cuota} diasAtraso={c.dias_atraso} condicionDeuda={c.condicion_deuda} />
                                         )}
                                     </td>
                                     <td className="acciones">
-                                        <button className="btn chico blanco" onClick={() => setSeleccion({ id: c.id_cuota, modo: "aviso" })}>Aviso</button>
+                                        <button className="btn chico blanco" onClick={() => setSeleccion({ id: c.id_cuota, modo: "aviso" })}>Descargar aviso</button>
                                         {esAdmin && c.estado_cuota !== "PAGADA" && Number(c.monto_pagado) === 0 &&
-                                            <button className="btn chico gris" onClick={() => setSeleccion({ id: c.id_cuota, modo: "editar" })}>Editar</button>}
+                                            <button className="btn chico blanco" onClick={() => setSeleccion({ id: c.id_cuota, modo: "editar" })}>Editar</button>}
                                         {esGestion && c.estado_cuota !== "PAGADA" &&
-                                            <button className="btn chico blanco" title="Enviar recordatorio de cobro" onClick={() => enviarRecordatorio(c)}>Recordatorio</button>}
+                                            <button className="btn chico blanco" title="Registrar recordatorio de cobro" onClick={() => enviarRecordatorio(c)}>Recordatorio</button>}
                                         {c.estado_cuota !== "PAGADA" && Number(c.saldo) - Number(c.monto_en_revision) > 0 &&
-                                            <button className="btn chico verde" onClick={() => ir("registrar-pago", { idCuota: c.id_cuota })}>Pagar</button>}
+                                            <button className="btn chico" onClick={() => ir("registrar-pago", { idCuota: c.id_cuota })}>Registrar pago</button>}
                                     </td>
                                 </tr>
                             ))}
@@ -397,27 +504,36 @@ function AvisoCobro({ idCuota, volver }) {
     if (!c) return <Cargando error={error} />;
     return (
         <div className="card">
-            <div className="no-print acciones" style={{ marginBottom: 10 }}>
-                <button className="btn gris" onClick={volver}>← Volver</button>
-                <button className="btn" onClick={() => window.print()}>Imprimir / Descargar PDF</button>
+            <div className="no-print acciones" style={{ marginBottom: 14 }}>
+                <button className="btn blanco" onClick={volver}>Volver</button>
+                <button className="btn" onClick={() => window.print()}>Imprimir o descargar PDF</button>
             </div>
             <div className="documento">
                 <div className="doc-head">
-                    <h2>AVISO DE COBRO</h2>
-                    <div>Edificio "La Cruceta" — Cuota de mantenimiento</div>
+                    <div className="doc-brand">
+                        <LogoEdificio size={28} />
+                        <div>
+                            <h2>Aviso de cobro</h2>
+                            <div className="ayuda">Residencial La Cruceta, Surco — Cuota de mantenimiento</div>
+                        </div>
+                    </div>
+                    <div className="doc-nro">
+                        <div className="ayuda">Periodo</div>
+                        <strong>{periodoTexto(c.periodo)}</strong>
+                    </div>
                 </div>
                 <div className="grid">
                     <div><b>Propietario:</b> {c.propietario || "-"}</div>
                     <div><b>Unidad:</b> {c.unidad}</div>
                     <div><b>Periodo:</b> {periodoTexto(c.periodo)}</div>
-                    <div><b>Estado:</b> {Number(c.monto_en_revision) > 0 ? <span className="badge b-amarillo">Pagado en revisión</span> : <Estado valor={c.estado_cuota} diasAtraso={c.dias_atraso} condicionDeuda={c.condicion_deuda} />}</div>
+                    <div><b>Estado:</b> {Number(c.monto_en_revision) > 0 ? <span className="badge b-azul">En revisión</span> : <Estado valor={c.estado_cuota} diasAtraso={c.dias_atraso} condicionDeuda={c.condicion_deuda} />}</div>
                     <div><b>Fecha de emisión:</b> {fechaTexto(c.fecha_emision)}</div>
                     <div><b>Fecha de vencimiento:</b> {fechaTexto(c.fecha_vencimiento)}</div>
                 </div>
-                <h3>Detalle de gastos del edificio (parte que corresponde al departamento)</h3>
+                <h3>Detalle de gastos del edificio (parte del departamento)</h3>
                 <div className="tabla-responsive">
                     <table>
-                        <thead><tr><th>Concepto</th><th className="num">Monto (S/.)</th></tr></thead>
+                        <thead><tr><th>Concepto</th><th className="num">Monto</th></tr></thead>
                         <tbody>
                             {c.detalles.map((d) => (
                                 <tr key={d.id_concepto}><td>{d.nombre_concepto}</td><td className="num">{Number(d.monto_concepto).toFixed(2)}</td></tr>
@@ -526,33 +642,33 @@ function EstadoCuenta({ usuario, ir }) {
                             <Campo label="Unidad Inmobiliaria:"><input value={ec.unidad} disabled /></Campo>
                         </div>
                         <div className="kpis">
-                            <div className="kpi"><span>Total Cargos</span><strong>{soles(ec.total_cargos)}</strong></div>
-                            <div className="kpi"><span>Total Pagado</span><strong>{soles(ec.total_pagado)}</strong></div>
+                            <div className="kpi"><span>Total cargos</span><strong>{soles(ec.total_cargos)}</strong></div>
+                            <div className="kpi ok-kpi"><span>Total pagado</span><strong>{soles(ec.total_pagado)}</strong></div>
                             <div className={"kpi " + (Number(ec.saldo_pendiente) > 0 ? "alerta-kpi" : "ok-kpi")}>
-                                <span>Saldo Pendiente</span><strong>{soles(ec.saldo_pendiente)}</strong>
+                                <span>Saldo pendiente</span><strong>{soles(ec.saldo_pendiente)}</strong>
                             </div>
                         </div>
-                        <h3>Detalle de Movimientos y Cuotas:</h3>
+                        <h3>Detalle de movimientos y cuotas</h3>
                         <div className="tabla-responsive">
                             <table>
-                                <thead><tr><th>Fecha</th><th>Concepto</th><th className="num">Cargo (S/.)</th><th className="num">Abono (S/.)</th><th>Estado</th>{!esAdmin && <th></th>}</tr></thead>
+                                <thead><tr><th>Fecha</th><th>Concepto</th><th className="num">Cargo</th><th className="num">Abono</th><th className="col-estado">Estado</th>{!esAdmin && <th>Acciones</th>}</tr></thead>
                                 <tbody>
-                                    {ec.cuotas.length === 0 && <FilaVacia cols={6} />}
+                                    {ec.cuotas.length === 0 && <FilaVacia cols={6} texto="Aún no hay cuotas registradas" ayuda="Cuando se emitan cuotas para este departamento aparecerán aquí" />}
                                     {ec.cuotas.map((c) => (
                                         <tr key={c.id_cuota}>
                                             <td>{fechaTexto(c.fecha_emision)}</td>
-                                            <td>Cuota Mantenimiento - {periodoTexto(c.periodo)}</td>
-                                            <td className="num">{Number(c.monto_total).toFixed(2)}</td>
-                                            <td className="num">{Number(c.monto_pagado).toFixed(2)}</td>
-                                            <td>
+                                            <td>Cuota mantenimiento — {periodoTexto(c.periodo)}</td>
+                                            <td className="num">{soles(c.monto_total)}</td>
+                                            <td className="num">{soles(c.monto_pagado)}</td>
+                                            <td className="col-estado">
                                                 {Number(c.monto_en_revision) > 0 ? (
-                                                    <span className="badge b-amarillo">Pagado en revisión</span>
+                                                    <span className="badge b-azul">En revisión</span>
                                                 ) : (
                                                     <Estado valor={c.estado_cuota} diasAtraso={c.dias_atraso} condicionDeuda={c.condicion_deuda} />
                                                 )}
                                             </td>
                                             {!esAdmin && <td>{c.estado_cuota !== "PAGADA" && Number(c.saldo) - Number(c.monto_en_revision) > 0 &&
-                                                <button className="btn chico verde" onClick={() => ir("registrar-pago", { idCuota: c.id_cuota })}>Pagar</button>}</td>}
+                                                <button className="btn chico" onClick={() => ir("registrar-pago", { idCuota: c.id_cuota })}>Registrar pago</button>}</td>}
                                         </tr>
                                     ))}
                                 </tbody>
@@ -658,41 +774,41 @@ function RegistrarPago({ usuario, params, ir }) {
             {pendientes.length === 0 ? <Alerta tipo="ok" titulo="¡Sin deudas!">No hay cuotas pendientes de pago.</Alerta> : (
                 <form onSubmit={enviar} noValidate>
                     <div className="grid">
-                        <Campo label="Cuota a pagar:" className="full" ayuda={errores.id_cuota}>
+                        <Campo label="Cuota a pagar" className="full" requerido error={errores.id_cuota}>
                             <select value={f.id_cuota} onChange={(e) => setF({ ...f, id_cuota: e.target.value, monto_pagado: "" })}
                                 className={errores.id_cuota ? "invalido" : ""}>
-                                <option value="">-- Seleccione --</option>
+                                <option value="">Seleccione una cuota</option>
                                 {pendientes.map((c) => (
                                     <option key={c.id_cuota} value={c.id_cuota}>
-                                        {esAdmin ? c.unidad + " — " : ""}Cuota Mantenimiento - {periodoTexto(c.periodo)} — saldo {soles(Number(c.saldo) - Number(c.monto_en_revision))} ({c.estado_cuota})
+                                        {esAdmin ? c.unidad + " — " : ""}Cuota mantenimiento — {periodoTexto(c.periodo)} — saldo {soles(Number(c.saldo) - Number(c.monto_en_revision))}
                                     </option>
                                 ))}
                             </select>
                         </Campo>
-                        <Campo label="Monto Pagado (S/.):" ayuda={errores.monto_pagado}>
+                        <Campo label="Monto pagado (S/)" requerido error={errores.monto_pagado}>
                             <input type="number" step="0.01" value={f.monto_pagado} onChange={cambiar("monto_pagado")} className={errores.monto_pagado ? "invalido" : ""} />
                         </Campo>
-                        <Campo label="Fecha del Pago:" ayuda={errores.fecha_pago}>
+                        <Campo label="Fecha del pago" requerido error={errores.fecha_pago}>
                             <input type="date" value={f.fecha_pago} max={hoyISO()} onChange={cambiar("fecha_pago")} className={errores.fecha_pago ? "invalido" : ""} />
                         </Campo>
-                        <Campo label="Método de pago (opcional):">
+                        <Campo label="Método de pago (opcional)">
                             <select value={f.metodo_pago} onChange={cambiar("metodo_pago")}>
-                                <option value="">-- No especificar --</option>
+                                <option value="">No especificar</option>
                                 <option value="EFECTIVO">Efectivo</option>
                                 <option value="YAPE">Yape</option>
                             </select>
                         </Campo>
-                        <Campo label="N° de Operación / Boleta:" ayuda={errores.nro_operacion}>
+                        <Campo label="N° de operación o boleta" error={errores.nro_operacion}>
                             <input value={f.nro_operacion} onChange={cambiar("nro_operacion")} placeholder="004148 o código Yape" className={errores.nro_operacion ? "invalido" : ""} />
                         </Campo>
-                        <Campo label={"Comprobante de Pago " + (esAdmin ? "(opcional)" : "(PDF, JPG o PNG)") + ":"} className="full"
-                            ayuda={errores.archivo || "Tamaño máximo 5 MB."}>
+                        <Campo label={"Comprobante de pago " + (esAdmin ? "(opcional)" : "(PDF, JPG o PNG)")} className="full"
+                            requerido={!esAdmin} error={errores.archivo} ayuda="Tamaño máximo 5 MB">
                             <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setArchivo(e.target.files[0] || null)}
                                 className={errores.archivo ? "invalido" : ""} />
                         </Campo>
                     </div>
-                    {esAdmin && <Alerta tipo="info">Los pagos registrados por la administración quedan validados y se emite la constancia automáticamente.</Alerta>}
-                    <button className="btn verde bloque" disabled={enviando}>{enviando ? "Registrando..." : "Registrar Pago"}</button>
+                    {esAdmin && <Alerta tipo="info">Los pagos registrados por la administración quedan validados y emiten constancia automáticamente.</Alerta>}
+                    <button className="btn bloque" disabled={enviando}>{enviando ? "Registrando..." : "Registrar pago"}</button>
                 </form>
             )}
         </div>
@@ -713,24 +829,28 @@ function VistaConstancia({ ver, alVolver, textoVolver }) {
     const esAnulado = ver.estado_pago === "ANULADO";
     return (
         <div className="card">
-            <div className="no-print acciones" style={{ marginBottom: 12 }}>
-                <button className="btn gris" onClick={alVolver}>← {textoVolver || "Volver"}</button>
-                <button className="btn" onClick={() => window.print()}>Imprimir / Descargar PDF</button>
+            <div className="no-print acciones" style={{ marginBottom: 14 }}>
+                <button className="btn blanco" onClick={alVolver}>{textoVolver || "Volver"}</button>
+                <button className="btn" onClick={() => window.print()}>Imprimir o descargar PDF</button>
             </div>
             {esAnulado && (
                 <Alerta tipo="error" titulo="Constancia anulada">
                     Este pago fue anulado y la constancia no tiene validez vigente. {ver.observacion || ""}
                 </Alerta>
             )}
-            <div className="documento" style={{ maxWidth: 680, padding: "24px 28px", position: "relative" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                    <div style={{ textAlign: "center", flex: 1 }}>
-                        <h2 style={{ margin: 0, color: "#1e3a8a", fontSize: 22, letterSpacing: 1 }}>RESIDENCIAL LA CRUCETA</h2>
-                        <div style={{ color: "#1e3a8a", fontWeight: 700, fontSize: 16, marginTop: 2 }}>SURCO — CONSTANCIA DE PAGO</div>
-                        {esAnulado && <div className="sello-anulado">ANULADO</div>}
+            <div className="documento" style={{ maxWidth: 680, padding: "26px 28px", position: "relative" }}>
+                <div className="doc-head">
+                    <div className="doc-brand">
+                        <LogoEdificio size={30} />
+                        <div>
+                            <h2>Residencial La Cruceta</h2>
+                            <div className="ayuda">Surco — Constancia de pago · {dpto}</div>
+                            {esAnulado && <div className="sello-anulado">ANULADO</div>}
+                        </div>
                     </div>
-                    <div style={{ fontSize: 18, fontWeight: 700, color: "#334155", textAlign: "right", whiteSpace: "nowrap" }}>
-                        {dpto}
+                    <div className="doc-nro">
+                        <div className="ayuda">Recibo</div>
+                        <div style={{ color: "#b91c1c", fontSize: 20, fontWeight: 700 }}>N° {ver.numero_recibo}</div>
                     </div>
                 </div>
 
@@ -936,8 +1056,8 @@ function ListaPagos({ usuario, ir, params }) {
                 <Campo label="Estado del pago">
                     <select value={estado} onChange={(e) => setEstado(e.target.value)}>
                         <option value="">Todos</option>
-                        <option value="EN_REVISION">Pagado en revisión</option>
-                        <option value="VALIDADO">Aprobado / Validado</option>
+                        <option value="EN_REVISION">En revisión</option>
+                        <option value="VALIDADO">Validado</option>
                         <option value="RECHAZADO">Rechazado</option>
                         <option value="ANULADO">Anulado</option>
                     </select>
@@ -948,25 +1068,28 @@ function ListaPagos({ usuario, ir, params }) {
                     <table>
                         <thead>
                             <tr>
-                                <th>Fecha Operación</th>{esGestion && <th>Unidad</th>}<th>Concepto</th><th>N° Operación / Voucher</th>
-                                <th>Método</th><th className="num">Monto (S/.)</th><th>Estado</th><th>Acciones</th>
+                                <th>Fecha</th>{esGestion && <th>Unidad</th>}<th>Concepto</th><th>N° operación</th>
+                                <th>Método</th><th className="num">Monto</th><th className="col-estado">Estado</th><th>Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {pagosFiltrados.length === 0 && <FilaVacia cols={8} texto="No hay pagos con el filtro seleccionado." />}
+                            {pagosFiltrados.length === 0 && <FilaVacia cols={esGestion ? 8 : 7} texto="Aún no hay pagos registrados" ayuda="Cuando se registre un pago aparecerá listado aquí con su estado y comprobante" />}
                             {pagosFiltrados.map((p) => (
                                 <tr key={p.id_pago}>
                                     <td>{fechaTexto(p.fecha_pago)}</td>
                                     {esGestion && <td>{p.unidad}<div className="ayuda">{p.usuario}</div></td>}
-                                    <td>Cuota Mantenimiento - {periodoTexto(p.periodo)}</td>
+                                    <td>Cuota mantenimiento — {periodoTexto(p.periodo)}</td>
                                     <td>{p.nro_operacion || "-"}</td>
                                     <td>{p.metodo_pago || "No especificado"}</td>
-                                    <td className="num">{Number(p.monto_pagado).toFixed(2)}</td>
-                                    <td>
+                                    <td className="num">{soles(p.monto_pagado)}</td>
+                                    <td className="col-estado">
                                         <Estado valor={p.estado_pago} />
                                         {p.observacion && <div className="ayuda">Motivo: {p.observacion}</div>}
                                     </td>
                                     <td className="acciones">
+                                        {esAdmin && p.estado_pago === "EN_REVISION" && (
+                                            <button className="btn chico" title="Aprobar comprobante y emitir constancia" onClick={() => aprobarComprobante(p)}>Aprobar comprobante</button>
+                                        )}
                                         {p.id_comprobante && (
                                             <button type="button" className="btn chico blanco" disabled={cargandoComp} onClick={() => verComprobante(p)}>
                                                 Comprobante
@@ -975,7 +1098,7 @@ function ListaPagos({ usuario, ir, params }) {
                                         {p.id_recibo && p.numero_recibo && (
                                             <button
                                                 type="button"
-                                                className="btn chico"
+                                                className="btn chico blanco"
                                                 title="Ver e imprimir constancia de pago"
                                                 onClick={() => esGestion && ir
                                                     ? ir("constancias", { idRecibo: p.id_recibo })
@@ -984,12 +1107,11 @@ function ListaPagos({ usuario, ir, params }) {
                                                 {esGestion ? `Recibo ${p.numero_recibo}` : `Constancia ${p.numero_recibo}`}
                                             </button>
                                         )}
-                                        {esAdmin && p.estado_pago === "EN_REVISION" && <>
-                                            <button className="btn chico verde" title="Aprobar comprobante y emitir constancia" onClick={() => aprobarComprobante(p)}>Aprobar</button>
+                                        {esAdmin && p.estado_pago === "EN_REVISION" && (
                                             <button className="btn chico rojo" onClick={() => setRechazo({ id: p.id_pago, motivo: "" })}>Rechazar</button>
-                                        </>}
+                                        )}
                                         {esAdmin && p.estado_pago !== "ANULADO" && (
-                                            <button className="btn chico gris" title="Anular pago y revertir cuota" onClick={() => anular(p)}>Anular</button>
+                                            <button className="btn chico rojo" title="Anular pago y revertir cuota" onClick={() => anular(p)}>Anular</button>
                                         )}
                                     </td>
                                 </tr>
@@ -1046,32 +1168,32 @@ function Constancias({ usuario, params }) {
                     <table>
                         <thead>
                             <tr>
-                                <th>N° Constancia</th>
+                                <th>N° constancia</th>
                                 <th>Emisión</th>
                                 {esGestion && <th>Unidad</th>}
                                 {esGestion && <th>Propietario</th>}
                                 <th>Concepto</th>
-                                <th className="num">Monto (S/.)</th>
-                                <th>Estado</th>
+                                <th className="num">Monto</th>
+                                <th className="col-estado">Estado</th>
                                 <th>Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {recibosFiltrados.length === 0 && <FilaVacia cols={esGestion ? 8 : 6} texto="No hay constancias emitidas." />}
+                            {recibosFiltrados.length === 0 && <FilaVacia cols={esGestion ? 8 : 6} texto="Aún no hay constancias emitidas" ayuda="Las constancias se generan automáticamente al aprobar un pago" />}
                             {recibosFiltrados.map((r) => (
                                 <tr key={r.id_recibo}>
                                     <td><b>{r.numero_recibo}</b></td>
                                     <td>{fechaTexto(r.fecha_emision)}</td>
                                     {esGestion && <td>{r.unidad}</td>}
                                     {esGestion && <td>{r.usuario || "-"}</td>}
-                                    <td>Cuota Mantenimiento - {periodoTexto(r.periodo)}</td>
-                                    <td className="num">{Number(r.monto_pagado).toFixed(2)}</td>
-                                    <td>
+                                    <td>Cuota mantenimiento — {periodoTexto(r.periodo)}</td>
+                                    <td className="num">{soles(r.monto_pagado)}</td>
+                                    <td className="col-estado">
                                         {r.estado_pago === "ANULADO"
                                             ? <span className="badge b-rojo">Anulada</span>
                                             : <span className="badge b-verde">Emitida</span>}
                                     </td>
-                                    <td><button className="btn chico blanco" onClick={() => setVer(r)}>Ver / Imprimir</button></td>
+                                    <td><button className="btn chico blanco" onClick={() => setVer(r)}>Ver o imprimir</button></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -1135,9 +1257,9 @@ function Dashboard({ ir }) {
                         <span>Cuotas pagadas ({pctCuotas}%)</span>
                         <strong>{cuotasPagadas}</strong>
                     </div>
-                    <div className={"kpi " + (cuotasSinPagar > 0 ? "alerta-kpi" : "")}>
+                    <div className={"kpi " + (cuotasSinPagar > 0 ? "peligro-kpi" : "ok-kpi")}>
                         <span>Cuotas sin pagar</span>
-                        <strong style={{ color: cuotasSinPagar > 0 ? "#b91c1c" : "#059669" }}>{cuotasSinPagar}</strong>
+                        <strong>{cuotasSinPagar}</strong>
                     </div>
                     <div className="kpi"><span>Total emitido</span><strong>{soles(emitido)}</strong></div>
                     <div className="kpi ok-kpi"><span>Total recaudado ({avance}%)</span><strong>{soles(recaudado)}</strong></div>
@@ -1147,42 +1269,43 @@ function Dashboard({ ir }) {
                     </div>
                 </div>
 
-                <div style={{ margin: "-6px 0 18px", background: "#e2e8f0", borderRadius: 999, height: 10, overflow: "hidden" }}
+                <div style={{ margin: "-6px 0 18px", background: "#e2e8f0", borderRadius: 999, height: 8, overflow: "hidden" }}
                      title={`${cuotasPagadas} de ${cuotasEmitidas} cuotas pagadas (${pctCuotas}%)`}>
-                    <div style={{ width: `${pctCuotas}%`, height: "100%", background: "#059669", transition: "width 0.3s ease" }} />
+                    <div style={{ width: `${pctCuotas}%`, height: "100%", background: "#10b981", transition: "width 0.3s ease" }} />
                 </div>
 
                 <h3>Situación general (todos los meses)</h3>
                 <div className="kpis">
                     <div className="kpi"><span>Departamentos activos</span><strong>{d.unidades}</strong></div>
-                    <div className="kpi alerta-kpi"><span>Pagos por validar</span><strong>{d.pagos_en_revision}</strong></div>
-                    <div className={"kpi " + (Number(d.alertas_seguridad || 0) > 0 ? "alerta-kpi" : "")}>
+                    <div className={"kpi " + (Number(d.pagos_en_revision || 0) > 0 ? "alerta-kpi" : "")}>
+                        <span>Pagos por validar</span>
+                        <strong>{d.pagos_en_revision}</strong>
+                    </div>
+                    <div className={"kpi " + (Number(d.alertas_seguridad || 0) > 0 ? "peligro-kpi" : "ok-kpi")}>
                         <span>Alertas de seguridad</span>
-                        <strong style={{ color: Number(d.alertas_seguridad || 0) > 0 ? "#b91c1c" : "#059669" }}>
-                            {d.alertas_seguridad ?? 0}
-                        </strong>
+                        <strong>{d.alertas_seguridad ?? 0}</strong>
                     </div>
-                    <div className="kpi">
+                    <div className="kpi peligro-kpi">
                         <span>Usuarios morosos (&gt; 30 días)</span>
-                        <strong style={{ color: "#b91c1c" }}>{d.total_morosos ?? 0}</strong>
+                        <strong>{d.total_morosos ?? 0}</strong>
                     </div>
-                    <div className="kpi">
+                    <div className="kpi alerta-kpi">
                         <span>Usuarios deudores (&le; 30 días)</span>
-                        <strong style={{ color: "#d97706" }}>{d.total_deudores ?? 0}</strong>
+                        <strong>{d.total_deudores ?? 0}</strong>
                     </div>
-                    <div className="kpi">
+                    <div className="kpi peligro-kpi">
                         <span>Deuda vencida ({d.cuotas_vencidas} cuotas)</span>
-                        <strong style={{ color: "#b91c1c" }}>{soles(d.deuda_vencida)}</strong>
+                        <strong>{soles(d.deuda_vencida)}</strong>
                     </div>
                 </div>
 
                 <div className="acciones">
-                    <button className="btn verde" onClick={() => ir("conceptos")}>Conceptos y cálculo de cuotas</button>
                     <button className="btn" onClick={() => ir("pagos", { estado: "EN_REVISION" })}>Validar pagos ({d.pagos_en_revision})</button>
-                    <button className="btn rojo" onClick={() => ir("morosidad")}>Ver morosidad</button>
-                    <button className="btn naranja" onClick={() => ir("seguridad")}>
+                    <button className="btn blanco" onClick={() => ir("conceptos")}>Calcular y emitir cuotas</button>
+                    <button className="btn blanco" onClick={() => ir("seguridad")}>
                         Alerta de seguridad ({d.alertas_seguridad ?? 0})
                     </button>
+                    <button className="btn rojo" onClick={() => ir("morosidad")}>Ver morosidad</button>
                 </div>
             </div>
 
@@ -2136,13 +2259,13 @@ function Morosidad() {
             <h2>Reporte de morosidad y cobranza</h2>
             <Resultado res={res} />
             <div className="kpis">
-                <div className="kpi"><span>Departamentos con deuda</span><strong style={{ color: "#b91c1c" }}>{unidades}</strong></div>
-                <div className="kpi"><span>Morosos (&gt; 30 días)</span><strong style={{ color: "#b91c1c" }}>{totalMorosos}</strong></div>
-                <div className="kpi"><span>Deudores (&le; 30 días)</span><strong style={{ color: "#d97706" }}>{totalDeudores}</strong></div>
+                <div className="kpi peligro-kpi"><span>Departamentos con deuda</span><strong>{unidades}</strong></div>
+                <div className="kpi peligro-kpi"><span>Morosos (&gt; 30 días)</span><strong>{totalMorosos}</strong></div>
+                <div className="kpi alerta-kpi"><span>Deudores (&le; 30 días)</span><strong>{totalDeudores}</strong></div>
                 <div className="kpi alerta-kpi"><span>Deuda acumulada total</span><strong>{soles(total)}</strong></div>
             </div>
             <div className="barra no-print">
-                <Campo label="Buscar por nombre o dpto:">
+                <Campo label="Buscar por nombre o departamento">
                     <input
                         type="text"
                         placeholder="Nombre de propietario o dpto..."
@@ -2150,37 +2273,37 @@ function Morosidad() {
                         onChange={(e) => setBusqueda(e.target.value)}
                     />
                 </Campo>
-                <Campo label="Filtro de clasificación (RF-042):">
+                <Campo label="Filtro de clasificación">
                     <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
                         <option value="VENCIDA">Todas las deudas vencidas</option>
-                        <option value="MOROSO">Solo Morosos (&gt; 30 días de demora)</option>
-                        <option value="DEUDOR">Solo Deudores (&le; 30 días de retraso)</option>
+                        <option value="MOROSO">Solo morosos (&gt; 30 días de demora)</option>
+                        <option value="DEUDOR">Solo deudores (&le; 30 días de retraso)</option>
                         <option value="PENDIENTE">Solo cuotas pendientes</option>
                         <option value="TODAS">Todas las cuotas por cobrar</option>
                     </select>
                 </Campo>
             </div>
             <div className="acciones no-print" style={{ marginBottom: 12 }}>
-                <button className="btn rojo" title="Emitir alerta formal de morosidad a todos los dptos morosos" onClick={() => alertar(null)}>Alertar a todos los morosos</button>
-                <button className="btn" onClick={exportar}>Exportar a Excel (CSV)</button>
-                <button className="btn gris" onClick={() => window.print()}>Imprimir reporte</button>
+                <button className="btn" onClick={exportar}>Exportar CSV</button>
+                <button className="btn blanco" onClick={() => window.print()}>Imprimir reporte</button>
+                <button className="btn rojo" title="Registrar alerta formal de morosidad para todos los departamentos vencidos" onClick={() => alertar(null)}>Alertar morosos</button>
             </div>
             <div className="tabla-responsive">
                 <table>
                     <thead>
                         <tr>
                             <th>Unidad</th><th>Propietario</th><th>Teléfono</th><th>Periodo</th>
-                            <th>Vencimiento</th><th className="num">Días atraso</th><th>Condición</th><th className="num">Saldo (S/.)</th><th>Acciones</th>
+                            <th>Vencimiento</th><th className="num">Días atraso</th><th className="col-estado">Condición</th><th className="num">Saldo</th><th>Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {filasFiltradas.length === 0 && <FilaVacia cols={9} texto="No hay cuotas con el filtro seleccionado. ¡Al día!" />}
+                        {filasFiltradas.length === 0 && <FilaVacia cols={9} texto="Sin cuotas vencidas con este filtro" ayuda="Todos los departamentos filtrados se encuentran al día" />}
                         {filasFiltradas.map((f) => (
                             <tr key={f.id_cuota}>
                                 <td>{f.unidad}</td><td>{f.propietario || "-"}</td><td>{f.telefono || "-"}</td>
                                 <td>{periodoTexto(f.periodo)}</td><td>{fechaTexto(f.fecha_vencimiento)}</td>
                                 <td className="num">{Math.max(0, Number(f.dias_atraso || 0))}</td>
-                                <td>
+                                <td className="col-estado">
                                     {Number(f.dias_atraso) > 30 ? (
                                         <span className="badge b-rojo" title="Más de 30 días de demora en el pago">Moroso (&gt; 30d)</span>
                                     ) : Number(f.dias_atraso) > 0 ? (
@@ -2189,9 +2312,9 @@ function Morosidad() {
                                         <span className="badge b-verde">Al día</span>
                                     )}
                                 </td>
-                                <td className="num">{Number(f.saldo).toFixed(2)}</td>
+                                <td className="num">{soles(f.saldo)}</td>
                                 <td className="acciones">
-                                    <button className="btn chico rojo" title="Enviar alerta formal de morosidad" onClick={() => alertar(f)}>Alertar</button>
+                                    <button className="btn chico rojo" title="Registrar alerta formal de morosidad" onClick={() => alertar(f)}>Alertar</button>
                                 </td>
                             </tr>
                         ))}
@@ -2231,45 +2354,43 @@ function RendicionCuentas() {
                         ))}
                     </select>
                 </Campo>
-                <div className="acciones" style={{ marginTop: 22 }}>
-                    <button className="btn" onClick={exportar}>Exportar a Excel (CSV)</button>
-                    <button className="btn gris" onClick={() => window.print()}>Imprimir informe</button>
+                <div className="acciones">
+                    <button className="btn" onClick={exportar}>Exportar CSV</button>
+                    <button className="btn blanco" onClick={() => window.print()}>Imprimir informe</button>
                 </div>
             </div>
 
             <div className="kpis">
-                <div className="kpi">
-                    <span>Total Recaudado</span>
-                    <strong style={{ color: "#16a34a" }}>{soles(datos.total_ingresos)}</strong>
+                <div className="kpi ok-kpi">
+                    <span>Total recaudado</span>
+                    <strong>{soles(datos.total_ingresos)}</strong>
                 </div>
-                <div className="kpi">
-                    <span>Total Gastos Presupuestados</span>
-                    <strong style={{ color: "#dc2626" }}>{soles(datos.total_gastos)}</strong>
+                <div className="kpi peligro-kpi">
+                    <span>Total gastos presupuestados</span>
+                    <strong>{soles(datos.total_gastos)}</strong>
                 </div>
-                <div className="kpi">
-                    <span>Balance del Periodo</span>
-                    <strong style={{ color: Number(datos.balance_periodo) >= 0 ? "#16a34a" : "#dc2626" }}>
-                        {soles(datos.balance_periodo)}
-                    </strong>
+                <div className={"kpi " + (Number(datos.balance_periodo) >= 0 ? "ok-kpi" : "peligro-kpi")}>
+                    <span>Balance del periodo</span>
+                    <strong>{soles(datos.balance_periodo)}</strong>
                 </div>
             </div>
 
-            <h3 style={{ marginTop: 20, color: "#1e3a8a" }}>Desglose de gastos por concepto — {periodoTexto(datos.periodo)}</h3>
+            <h3>Desglose de gastos por concepto — {periodoTexto(datos.periodo)}</h3>
             <div className="tabla-responsive">
                 <table>
                     <thead>
                         <tr>
                             <th>Concepto</th>
-                            <th>Tipo de Gasto</th>
-                            <th className="num">Gasto Referencial</th>
-                            <th className="num">Total Ejecutado / Presupuestado (S/.)</th>
+                            <th>Tipo</th>
+                            <th className="num">Referencial</th>
+                            <th className="num">Total del periodo</th>
                         </tr>
                     </thead>
                     <tbody>
                         {(datos.gastos_concepto || []).map((g) => (
                             <tr key={g.id_concepto}>
                                 <td><b>{g.nombre_concepto}</b></td>
-                                <td>{g.tipo_concepto}</td>
+                                <td><span className="badge b-azul">{g.tipo_concepto.charAt(0) + g.tipo_concepto.slice(1).toLowerCase()}</span></td>
                                 <td className="num">{soles(g.gasto_referencial)}</td>
                                 <td className="num">{soles(g.total_presupuestado)}</td>
                             </tr>
@@ -2278,17 +2399,17 @@ function RendicionCuentas() {
                 </table>
             </div>
 
-            <h3 style={{ marginTop: 28, color: "#1e3a8a" }}>Historial de rendición de cuentas ante la asamblea (RF-040)</h3>
+            <h3>Historial de rendición de cuentas ante la asamblea</h3>
             <div className="tabla-responsive">
                 <table>
                     <thead>
                         <tr>
                             <th>Periodo</th>
                             <th>Unidades</th>
-                            <th className="num">Recaudación (S/.)</th>
-                            <th className="num">Gastos (S/.)</th>
+                            <th className="num">Recaudación</th>
+                            <th className="num">Gastos</th>
                             <th className="num">Superávit / Déficit</th>
-                            <th>Estado ante Asamblea</th>
+                            <th className="col-estado">Estado ante asamblea</th>
                             <th>Responsable</th>
                         </tr>
                     </thead>
@@ -2301,10 +2422,10 @@ function RendicionCuentas() {
                                     <td>{h.unidades} dptos.</td>
                                     <td className="num">{soles(h.ingresos_recaudados)}</td>
                                     <td className="num">{soles(h.gastos_periodo)}</td>
-                                    <td className="num" style={{ color: dif >= 0 ? "#16a34a" : "#dc2626", fontWeight: "bold" }}>
+                                    <td className="num" style={{ color: dif >= 0 ? "#047857" : "#b91c1c", fontWeight: 600 }}>
                                         {soles(dif)}
                                     </td>
-                                    <td><span className="badge b-verde">{h.estado_rendicion}</span></td>
+                                    <td className="col-estado"><Estado valor={h.estado_rendicion} /></td>
                                     <td>{h.responsable}</td>
                                 </tr>
                             );
@@ -2634,117 +2755,121 @@ function Login({ alEntrar }) {
     };
 
     return (
-        <div>
-            <div className="header">
-                <h1>SISTEMA WEB "EDIFICIO LA CRUCETA"</h1>
-                <div className="sub">Sistema de Cobro de Cuotas de Mantenimiento</div>
-            </div>
-            <div className="card login">
-                {recuperar ? (
-                    <div>
-                        <h2>Recuperar contraseña (RF-005)</h2>
-                        <Resultado res={res} />
-
-                        {pasoRec === "CORREO" && (
-                            <form onSubmit={verificarCorreoRecuperacion}>
-                                <Alerta tipo="info">
-                                    Ingrese su correo registrado. Si aún no envió su solicitud, se le pedirá adjuntar un comprobante de pago como prueba. Si el administrador ya la aprobó, podrá definir su nueva contraseña.
-                                </Alerta>
-                                <Campo label="Correo Electrónico Registrado:">
-                                    <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="correo@ejemplo.com" required />
-                                </Campo>
-                                <button className="btn bloque" disabled={cargando}>{cargando ? "Verificando..." : "Continuar"}</button>
-                            </form>
-                        )}
-
-                        {pasoRec === "SOLICITAR" && (
-                            <form onSubmit={enviarSolicitudRecuperacion}>
-                                <Alerta tipo="warn" titulo="Verificación de identidad requerida">
-                                    Adjunte un comprobante o boleta de pago como prueba. Al enviar la solicitud, su cuenta se desactivará temporalmente hasta que el administrador la apruebe.
-                                </Alerta>
-                                <Campo label="Correo Electrónico:">
-                                    <input type="email" value={correo} disabled />
-                                </Campo>
-                                <div style={{ marginTop: 12 }}>
-                                    <Campo label="Comprobante de pago de prueba (PDF, JPG o PNG):" ayuda="Tamaño máximo 5 MB.">
-                                        <input type="file" accept=".pdf,.jpg,.jpeg,.png"
-                                            onChange={(e) => setArchivoPrueba(e.target.files[0] || null)} required />
-                                    </Campo>
-                                </div>
-                                <button className="btn verde bloque" disabled={cargando}>
-                                    {cargando ? "Enviando solicitud..." : "Enviar solicitud al administrador"}
-                                </button>
-                                <button type="button" className="btn gris bloque" style={{ marginTop: 8 }}
-                                    onClick={() => { setPasoRec("CORREO"); setRes(null); }}>Cambiar correo</button>
-                            </form>
-                        )}
-
-                        {pasoRec === "PENDIENTE" && (
-                            <div>
-                                <Campo label="Correo en verificación:">
-                                    <input type="email" value={correo} disabled />
-                                </Campo>
-                                <p className="ayuda" style={{ marginTop: 10 }}>
-                                    Su cuenta está desactivada temporalmente por seguridad. Cuando el administrador apruebe su solicitud en <b>Alerta de seguridad</b>, presione el botón de abajo para crear su nueva contraseña.
-                                </p>
-                                <button type="button" className="btn bloque" disabled={cargando} onClick={() => verificarCorreoRecuperacion()}>
-                                    {cargando ? "Verificando..." : "Verificar si ya fue aprobada"}
-                                </button>
-                                <button type="button" className="btn gris bloque" style={{ marginTop: 8 }}
-                                    onClick={() => { setPasoRec("CORREO"); setRes(null); }}>Consultar otro correo</button>
-                            </div>
-                        )}
-
-                        {pasoRec === "APROBADA" && (
-                            <form onSubmit={actualizarContrasenaRecuperada}>
-                                <Campo label="Cuenta aprobada:">
-                                    <input type="email" value={correo} disabled />
-                                </Campo>
-                                <div style={{ marginTop: 12 }}>
-                                    <Campo label="DNI registrado:" ayuda="Ingrese los 8 dígitos de su DNI para confirmar su identidad.">
-                                        <input type="text" maxLength="8" value={dniRec}
-                                            onChange={(e) => setDniRec(e.target.value)} placeholder="Ej. 41000504" required />
-                                    </Campo>
-                                </div>
-                                <div style={{ marginTop: 12 }}>
-                                    <Campo label="Nueva contraseña:" ayuda="Mínimo 8 caracteres, combinando letras y números.">
-                                        <InputContrasena minLength="8" value={nuevaPass}
-                                            onChange={(e) => setNuevaPass(e.target.value)} placeholder="Nueva contraseña" required />
-                                    </Campo>
-                                </div>
-                                <div style={{ marginTop: 12 }}>
-                                    <Campo label="Confirmar nueva contraseña:">
-                                        <InputContrasena minLength="8" value={confirmarPass}
-                                            onChange={(e) => setConfirmarPass(e.target.value)} placeholder="Repita su nueva contraseña" required />
-                                    </Campo>
-                                </div>
-                                <button className="btn verde bloque" disabled={cargando}>
-                                    {cargando ? "Actualizando..." : "Actualizar contraseña"}
-                                </button>
-                            </form>
-                        )}
-
-                        <button type="button" className="btn blanco bloque" style={{ marginTop: 8 }}
-                            onClick={() => reiniciarRecuperacion(false)}>Volver a iniciar sesión</button>
-                    </div>
-                ) : (
-                    <form onSubmit={entrar}>
-                        <h2>Iniciar Sesión</h2>
-                        <Resultado res={res} />
-                        <Campo label="Correo Electrónico / Usuario:">
-                            <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="correo@ejemplo.com" />
-                        </Campo>
-                        <div style={{ marginTop: 12 }}>
-                            <Campo label="Contraseña:">
-                                <InputContrasena value={contrasena} onChange={(e) => setContrasena(e.target.value)} placeholder="••••••••" />
-                            </Campo>
+        <div className="login-page">
+            <div className="login-wrap">
+                <div className="card login">
+                    <div className="login-brand">
+                        <div className="login-logo">
+                            <LogoEdificio size={26} />
                         </div>
-                        <button className="btn bloque">Ingresar al Sistema</button>
-                        <button type="button" className="btn blanco bloque" style={{ marginTop: 8 }}
-                            onClick={() => reiniciarRecuperacion(true)}>¿Olvidó su contraseña?</button>
-                    </form>
-                )}
+                        <h2>{recuperar ? "Recuperar contraseña" : "Iniciar sesión"}</h2>
+                        <p className="login-sub">Edificio La Cruceta · Cuotas de mantenimiento</p>
+                    </div>
+                    {recuperar ? (
+                        <div>
+                            <Resultado res={res} />
+
+                            {pasoRec === "CORREO" && (
+                                <form onSubmit={verificarCorreoRecuperacion}>
+                                    <Alerta tipo="info">
+                                        Ingresa tu correo registrado. Si aún no enviaste una solicitud, te pediremos un comprobante de pago como prueba. Si ya fue aprobada, podrás crear una nueva contraseña.
+                                    </Alerta>
+                                    <Campo label="Correo electrónico registrado" requerido>
+                                        <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="correo@ejemplo.com" required />
+                                    </Campo>
+                                    <button className="btn bloque" disabled={cargando}>{cargando ? "Verificando..." : "Continuar"}</button>
+                                </form>
+                            )}
+
+                            {pasoRec === "SOLICITAR" && (
+                                <form onSubmit={enviarSolicitudRecuperacion}>
+                                    <Alerta tipo="warn" titulo="Verificación de identidad requerida">
+                                        Adjunta un comprobante o boleta de pago como prueba. Tu cuenta quedará desactivada temporalmente hasta que el administrador apruebe la solicitud.
+                                    </Alerta>
+                                    <Campo label="Correo electrónico">
+                                        <input type="email" value={correo} disabled />
+                                    </Campo>
+                                    <div style={{ marginTop: 14 }}>
+                                        <Campo label="Comprobante de pago (PDF, JPG o PNG)" requerido ayuda="Tamaño máximo 5 MB">
+                                            <input type="file" accept=".pdf,.jpg,.jpeg,.png"
+                                                onChange={(e) => setArchivoPrueba(e.target.files[0] || null)} required />
+                                        </Campo>
+                                    </div>
+                                    <button className="btn bloque" disabled={cargando}>
+                                        {cargando ? "Enviando solicitud..." : "Enviar solicitud"}
+                                    </button>
+                                    <button type="button" className="btn-enlace"
+                                        onClick={() => { setPasoRec("CORREO"); setRes(null); }}>Usar otro correo</button>
+                                </form>
+                            )}
+
+                            {pasoRec === "PENDIENTE" && (
+                                <div>
+                                    <Campo label="Correo en verificación">
+                                        <input type="email" value={correo} disabled />
+                                    </Campo>
+                                    <p className="ayuda" style={{ marginTop: 10 }}>
+                                        Tu cuenta está desactivada temporalmente por seguridad. Cuando el administrador apruebe la solicitud, pulsa el botón para definir tu nueva contraseña.
+                                    </p>
+                                    <button type="button" className="btn bloque" disabled={cargando} onClick={() => verificarCorreoRecuperacion()}>
+                                        {cargando ? "Verificando..." : "Verificar estado de solicitud"}
+                                    </button>
+                                    <button type="button" className="btn-enlace"
+                                        onClick={() => { setPasoRec("CORREO"); setRes(null); }}>Consultar otro correo</button>
+                                </div>
+                            )}
+
+                            {pasoRec === "APROBADA" && (
+                                <form onSubmit={actualizarContrasenaRecuperada}>
+                                    <Campo label="Cuenta aprobada">
+                                        <input type="email" value={correo} disabled />
+                                    </Campo>
+                                    <div style={{ marginTop: 14 }}>
+                                        <Campo label="DNI registrado" requerido ayuda="Ingresa los 8 dígitos de tu DNI para confirmar tu identidad">
+                                            <input type="text" maxLength="8" value={dniRec}
+                                                onChange={(e) => setDniRec(e.target.value)} placeholder="Ej. 41000504" required />
+                                        </Campo>
+                                    </div>
+                                    <div style={{ marginTop: 14 }}>
+                                        <Campo label="Nueva contraseña" requerido ayuda="Mínimo 8 caracteres, combinando letras y números">
+                                            <InputContrasena minLength="8" value={nuevaPass}
+                                                onChange={(e) => setNuevaPass(e.target.value)} placeholder="Nueva contraseña" required />
+                                        </Campo>
+                                    </div>
+                                    <div style={{ marginTop: 14 }}>
+                                        <Campo label="Confirmar nueva contraseña" requerido>
+                                            <InputContrasena minLength="8" value={confirmarPass}
+                                                onChange={(e) => setConfirmarPass(e.target.value)} placeholder="Repite tu nueva contraseña" required />
+                                        </Campo>
+                                    </div>
+                                    <button className="btn bloque" disabled={cargando}>
+                                        {cargando ? "Actualizando..." : "Actualizar contraseña"}
+                                    </button>
+                                </form>
+                            )}
+
+                            <button type="button" className="btn-enlace"
+                                onClick={() => reiniciarRecuperacion(false)}>Volver a iniciar sesión</button>
+                        </div>
+                    ) : (
+                        <form onSubmit={entrar}>
+                            <Resultado res={res} />
+                            <Campo label="Correo electrónico" requerido>
+                                <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="correo@ejemplo.com" autoComplete="username" />
+                            </Campo>
+                            <div style={{ marginTop: 14 }}>
+                                <Campo label="Contraseña" requerido>
+                                    <InputContrasena value={contrasena} onChange={(e) => setContrasena(e.target.value)} placeholder="••••••••" autoComplete="current-password" />
+                                </Campo>
+                            </div>
+                            <button className="btn bloque">Ingresar</button>
+                            <button type="button" className="btn-enlace"
+                                onClick={() => reiniciarRecuperacion(true)}>¿Olvidó su contraseña?</button>
+                        </form>
+                    )}
+                </div>
             </div>
+            <PiePagina />
         </div>
     );
 }
@@ -2782,39 +2907,44 @@ function CambiarContrasenaObligatorio({ usuario, alActualizar, alSalir }) {
     };
 
     return (
-        <div>
-            <div className="header">
-                <h1>SISTEMA WEB "EDIFICIO LA CRUCETA"</h1>
-                <div className="sub">Cambio obligatorio de contraseña temporal</div>
-            </div>
-            <div className="card login">
-                <h2>Actualice su contraseña</h2>
-                <Alerta tipo="warn">
-                    Hola <b>{usuario.nombreCompleto}</b>. Por seguridad, debe reemplazar su contraseña temporal antes de usar el sistema.
-                </Alerta>
-                <Resultado res={res} />
-                <form onSubmit={guardar}>
-                    <Campo label="Contraseña temporal actual:">
-                        <InputContrasena value={actual} onChange={(e) => setActual(e.target.value)} required />
-                    </Campo>
-                    <div style={{ marginTop: 12 }}>
-                        <Campo label="Nueva contraseña:" ayuda="Mínimo 8 caracteres.">
-                            <InputContrasena minLength="8" value={nueva} onChange={(e) => setNueva(e.target.value)} required />
-                        </Campo>
+        <div className="login-page">
+            <div className="login-wrap">
+                <div className="card login">
+                    <div className="login-brand">
+                        <div className="login-logo">
+                            <LogoEdificio size={26} />
+                        </div>
+                        <h2>Actualiza tu contraseña</h2>
+                        <p className="login-sub">Cambio obligatorio de contraseña temporal</p>
                     </div>
-                    <div style={{ marginTop: 12 }}>
-                        <Campo label="Confirmar nueva contraseña:">
-                            <InputContrasena minLength="8" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} required />
+                    <Alerta tipo="warn">
+                        Hola <b>{usuario.nombreCompleto}</b>. Por seguridad, debes reemplazar tu contraseña temporal antes de continuar.
+                    </Alerta>
+                    <Resultado res={res} />
+                    <form onSubmit={guardar}>
+                        <Campo label="Contraseña temporal actual" requerido>
+                            <InputContrasena value={actual} onChange={(e) => setActual(e.target.value)} required />
                         </Campo>
-                    </div>
-                    <button className="btn verde bloque" disabled={enviando}>
-                        {enviando ? "Guardando..." : "Guardar nueva contraseña"}
-                    </button>
-                    <button type="button" className="btn gris bloque" style={{ marginTop: 8 }} onClick={alSalir}>
-                        Cerrar sesión
-                    </button>
-                </form>
+                        <div style={{ marginTop: 14 }}>
+                            <Campo label="Nueva contraseña" requerido ayuda="Mínimo 8 caracteres, combinando letras y números">
+                                <InputContrasena minLength="8" value={nueva} onChange={(e) => setNueva(e.target.value)} required />
+                            </Campo>
+                        </div>
+                        <div style={{ marginTop: 14 }}>
+                            <Campo label="Confirmar nueva contraseña" requerido>
+                                <InputContrasena minLength="8" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} required />
+                            </Campo>
+                        </div>
+                        <button className="btn bloque" disabled={enviando}>
+                            {enviando ? "Guardando..." : "Guardar nueva contraseña"}
+                        </button>
+                        <button type="button" className="btn-enlace" onClick={alSalir}>
+                            Cerrar sesión
+                        </button>
+                    </form>
+                </div>
             </div>
+            <PiePagina />
         </div>
     );
 }
@@ -2859,70 +2989,113 @@ function App() {
     const esAdmin = usuario.rol === "ADMINISTRADOR";
     const ir = (v, p) => { setParams(p || null); setVista(v); setMenuAbierto(false); };
 
-    const menu = esAdmin ? [
-        ["dashboard", "Consultar dashboard administrativo"],
-        ["seguridad", "Alerta de seguridad"],
-        ["rendicion", "Rendición de cuentas e historial"],
-        ["movimientos", "Movimientos financieros y auditoría"],
-        ["morosidad", "Reporte de morosidad"],
-        ["cuotas", "Cuotas emitidas"],
-        ["pagos", "Pagos y comprobantes"],
-        ["registrar-pago", "Registrar pago"],
-        ["constancias", "Constancias de pago"],
-        ["estado", "Estado de cuenta"],
-        ["conceptos", "Conceptos de cobro y gastos"],
-        ["unidades", "Departamentos (Unidades)"],
-        ["usuarios", "Propietarios / Usuarios"],
-        ["perfil", "Mi perfil"],
+    const gruposMenu = esAdmin ? [
+        {
+            titulo: "Gestión",
+            items: [
+                ["dashboard", "Dashboard administrativo"],
+                ["cuotas", "Cuotas emitidas"],
+                ["conceptos", "Conceptos y gastos"],
+                ["estado", "Estado de cuenta"],
+                ["unidades", "Departamentos"],
+                ["usuarios", "Propietarios y usuarios"],
+            ],
+        },
+        {
+            titulo: "Finanzas",
+            items: [
+                ["pagos", "Pagos y comprobantes"],
+                ["registrar-pago", "Registrar pago"],
+                ["constancias", "Constancias de pago"],
+                ["morosidad", "Reporte de morosidad"],
+                ["movimientos", "Movimientos y auditoría"],
+                ["rendicion", "Rendición de cuentas"],
+            ],
+        },
+        {
+            titulo: "Seguridad",
+            items: [
+                ["seguridad", "Alerta de seguridad"],
+                ["perfil", "Mi perfil"],
+            ],
+        },
     ] : [
-        ["estado", "Mi estado de cuenta"],
-        ["cuotas", "Mis cuotas"],
-        ["registrar-pago", "Registrar pago"],
-        ["pagos", "Mis pagos y constancias"],
-        ["perfil", "Mi perfil"],
+        {
+            titulo: "Mi departamento",
+            items: [
+                ["estado", "Mi estado de cuenta"],
+                ["cuotas", "Mis cuotas"],
+                ["registrar-pago", "Registrar pago"],
+                ["pagos", "Mis pagos y constancias"],
+            ],
+        },
+        {
+            titulo: "Cuenta",
+            items: [
+                ["perfil", "Mi perfil"],
+            ],
+        },
     ];
 
     return (
-        <div>
-            <div className="header">
+        <div className="app-shell">
+            <header className="header">
                 <div className="header-container">
-                    <button className="btn-hamburguesa" onClick={() => setMenuAbierto(!menuAbierto)} aria-label="Menú">
-                        {menuAbierto ? "✕" : "☰"}
-                    </button>
-                    <div className="header-titulos">
-                        <h1>SISTEMA WEB "EDIFICIO LA CRUCETA"</h1>
-                        <div className="sub">Cobro y Gestión de Cuotas de Mantenimiento</div>
-                        <div className="user">
-                            Usuario: <b>{usuario.nombreCompleto}</b> ({usuario.rol})
-                            {usuario.unidad ? ` — ${usuario.unidad}` : ""}
+                    <div className="header-izq">
+                        <button className="btn-hamburguesa" onClick={() => setMenuAbierto(!menuAbierto)} aria-label="Abrir menú">
+                            {menuAbierto ? "✕" : "☰"}
+                        </button>
+                        <div className="header-logo">
+                            <LogoEdificio size={20} />
+                        </div>
+                        <div className="header-titulos">
+                            <h1>Edificio La Cruceta</h1>
+                            <div className="sub">Gestión de cuotas de mantenimiento</div>
                         </div>
                     </div>
+                    <div className="header-user-pill">
+                        <strong>{usuario.nombreCompleto}</strong>
+                        <span className="header-rol-tag">{rolTexto(usuario.rol)}</span>
+                        {usuario.unidad && <span className="header-unidad-tag">{usuario.unidad}</span>}
+                    </div>
                 </div>
-            </div>
+            </header>
             <div className="layout">
-                <div className={"sidebar" + (menuAbierto ? " abierta" : "")}>
-                    {menu.map(([id, texto]) => (
-                        <button key={id} className={vista === id ? "activo" : ""} onClick={() => ir(id)}>
-                            {texto}
-                        </button>
+                <nav className={"sidebar" + (menuAbierto ? " abierta" : "")} aria-label="Navegación principal">
+                    {gruposMenu.map((grupo) => (
+                        <div key={grupo.titulo} className="sidebar-grupo">
+                            <div className="sidebar-titulo">{grupo.titulo}</div>
+                            {grupo.items.map(([id, texto]) => (
+                                <button key={id} className={vista === id ? "activo" : ""} onClick={() => ir(id)}>
+                                    <IconoMenu id={id} />
+                                    <span>{texto}</span>
+                                </button>
+                            ))}
+                        </div>
                     ))}
-                    <button className="salir" onClick={salir}>Cerrar sesión</button>
-                </div>
-                <div className="main">
-                    {vista === "dashboard" && <Dashboard ir={ir} />}
-                    {vista === "seguridad" && <AlertasSeguridad />}
-                    {vista === "rendicion" && <RendicionCuentas />}
-                    {vista === "movimientos" && <Movimientos />}
-                    {vista === "conceptos" && <Conceptos />}
-                    {vista === "cuotas" && <ListaCuotas usuario={usuario} ir={ir} />}
-                    {vista === "estado" && <EstadoCuenta usuario={usuario} ir={ir} />}
-                    {vista === "registrar-pago" && <RegistrarPago usuario={usuario} params={params} ir={ir} />}
-                    {vista === "pagos" && <ListaPagos usuario={usuario} ir={ir} params={params} />}
-                    {vista === "constancias" && <Constancias usuario={usuario} params={params} />}
-                    {vista === "morosidad" && <Morosidad />}
-                    {vista === "unidades" && <Unidades />}
-                    {vista === "usuarios" && <Usuarios />}
-                    {vista === "perfil" && <Perfil />}
+                    <button className="salir" onClick={salir}>
+                        <IconoMenu id="salir" />
+                        <span>Cerrar sesión</span>
+                    </button>
+                </nav>
+                <div className="main-col">
+                    <main className="main">
+                        {vista === "dashboard" && <Dashboard ir={ir} />}
+                        {vista === "seguridad" && <AlertasSeguridad />}
+                        {vista === "rendicion" && <RendicionCuentas />}
+                        {vista === "movimientos" && <Movimientos />}
+                        {vista === "conceptos" && <Conceptos />}
+                        {vista === "cuotas" && <ListaCuotas usuario={usuario} ir={ir} />}
+                        {vista === "estado" && <EstadoCuenta usuario={usuario} ir={ir} />}
+                        {vista === "registrar-pago" && <RegistrarPago usuario={usuario} params={params} ir={ir} />}
+                        {vista === "pagos" && <ListaPagos usuario={usuario} ir={ir} params={params} />}
+                        {vista === "constancias" && <Constancias usuario={usuario} params={params} />}
+                        {vista === "morosidad" && <Morosidad />}
+                        {vista === "unidades" && <Unidades />}
+                        {vista === "usuarios" && <Usuarios />}
+                        {vista === "perfil" && <Perfil />}
+                    </main>
+                    <PiePagina />
                 </div>
             </div>
         </div>
