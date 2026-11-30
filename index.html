@@ -699,7 +699,97 @@ function RegistrarPago({ usuario, params, ir }) {
     );
 }
 
-/** RF-018 Consultar pagos / RF-019 Aprobar comprobante / RF-020 Rechazar / Anular pago. */
+/** Vista imprimible reutilizable de una Constancia / Recibo de Pago (RF-021 / RF-022). */
+function VistaConstancia({ ver, alVolver, textoVolver }) {
+    const dpto = (ver.unidad || "").split("-").pop().trim();
+    const [anio, mes, dia] = (ver.fecha_emision || ver.fecha_emision_recibo || ver.fecha_pago || hoyISO()).substring(0, 10).split("-");
+    const nombreMes = MESES[Number(mes) - 1] || mes;
+    const metodoTexto = ver.metodo_pago === "YAPE"
+        ? "Yape"
+        : ver.metodo_pago === "EFECTIVO"
+            ? "Efectivo"
+            : "No especificado";
+    const conceptoRecibo = `Cuota de mantenimiento (${metodoTexto}) - ${periodoTexto(ver.periodo)}`;
+    const esAnulado = ver.estado_pago === "ANULADO";
+    return (
+        <div className="card">
+            <div className="no-print acciones" style={{ marginBottom: 12 }}>
+                <button className="btn gris" onClick={alVolver}>← {textoVolver || "Volver"}</button>
+                <button className="btn" onClick={() => window.print()}>Imprimir / Descargar PDF</button>
+            </div>
+            {esAnulado && (
+                <Alerta tipo="error" titulo="Constancia anulada">
+                    Este pago fue anulado y la constancia no tiene validez vigente. {ver.observacion || ""}
+                </Alerta>
+            )}
+            <div className="documento" style={{ maxWidth: 680, padding: "24px 28px", position: "relative" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                    <div style={{ textAlign: "center", flex: 1 }}>
+                        <h2 style={{ margin: 0, color: "#1e3a8a", fontSize: 22, letterSpacing: 1 }}>RESIDENCIAL LA CRUCETA</h2>
+                        <div style={{ color: "#1e3a8a", fontWeight: 700, fontSize: 16, marginTop: 2 }}>SURCO — CONSTANCIA DE PAGO</div>
+                        {esAnulado && <div className="sello-anulado">ANULADO</div>}
+                    </div>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "#334155", textAlign: "right", whiteSpace: "nowrap" }}>
+                        {dpto}
+                    </div>
+                </div>
+
+                <div style={{ marginTop: 20 }}>
+                    <div className="recibo-fila">
+                        <span className="etiqueta">Recibí del Sr. (a):</span>
+                        <span style={{ fontSize: 16 }}>{ver.usuario}</span>
+                    </div>
+                    <div className="recibo-fila">
+                        <span className="etiqueta">Departamento:</span>
+                        <span style={{ fontSize: 15 }}>{ver.unidad}</span>
+                    </div>
+                    <div className="recibo-fila">
+                        <span className="etiqueta">La cantidad de:</span>
+                        <span style={{ fontSize: 18, fontWeight: 700, color: "#065f46" }}>{soles(ver.monto_pagado)}</span>
+                    </div>
+                    <div className="recibo-fila">
+                        <span className="etiqueta">Por concepto de:</span>
+                        <span style={{ fontSize: 15 }}>{conceptoRecibo}</span>
+                    </div>
+                    {ver.nro_operacion && (
+                        <div className="recibo-fila">
+                            <span className="etiqueta">N° Operación / Referencia:</span>
+                            <span style={{ fontSize: 15 }}>{ver.nro_operacion}</span>
+                        </div>
+                    )}
+                </div>
+
+                <div style={{ textAlign: "right", marginTop: 18, fontSize: 14, color: "#334155" }}>
+                    Surco, <b>{dia}</b> de <b>{nombreMes}</b> de <b>{anio}</b>
+                </div>
+
+                <div className="recibo-pie">
+                    <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                        <div style={{
+                            border: "2px solid #1d4ed8", borderRadius: "50%", padding: "10px 16px",
+                            color: "#1d4ed8", textAlign: "center", fontSize: 10, fontWeight: 700, transform: "rotate(-6deg)"
+                        }}>
+                            <div>EDIFICIO</div>
+                            <div style={{ border: "1px solid #1d4ed8", padding: "1px 6px", margin: "3px 0" }}>LA DIRECTIVA</div>
+                            <div>LA CRUCETA - SURCO</div>
+                        </div>
+                        <div style={{ color: "#dc2626", fontFamily: "Courier New, monospace", fontSize: 22, fontWeight: 700 }}>
+                            N° {ver.numero_recibo}
+                        </div>
+                    </div>
+                    <div style={{ textAlign: "center", minWidth: 180 }}>
+                        <div style={{ fontFamily: "Segoe Print, cursive", fontSize: 16, color: "#1e293b" }}>Rosa Quispe H.</div>
+                        <div style={{ borderTop: "1px dotted #334155", paddingTop: 4, fontWeight: 700, fontSize: 13 }}>
+                            LA DIRECTIVA
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/** RF-018 Consultar pagos / RF-019 Aprobar comprobante / RF-020 Rechazar / Anular pago / Mis pagos y constancias. */
 function ListaPagos({ usuario, ir, params }) {
     const esAdmin = usuario.rol === "ADMINISTRADOR";
     const esGestion = esAdmin || usuario.rol === "JUNTA DIRECTIVA" || usuario.rol === "JUNTA";
@@ -708,6 +798,7 @@ function ListaPagos({ usuario, ir, params }) {
     const [pagos, recargar, error] = useDatos(`/api/pagos?estado=${estado}`);
     const [rechazo, setRechazo] = useState(null); // {id, motivo}
     const [visor, setVisor] = useState(null); // {blobUrl, contentType, nombre, titulo}
+    const [constanciaVer, setConstanciaVer] = useState(null);
     const [cargandoComp, setCargandoComp] = useState(false);
     const [res, setRes] = useState(null);
 
@@ -719,6 +810,10 @@ function ListaPagos({ usuario, ir, params }) {
     useEffect(() => {
         return () => { if (visor && visor.blobUrl) URL.revokeObjectURL(visor.blobUrl); };
     }, [visor]);
+
+    if (constanciaVer) {
+        return <VistaConstancia ver={constanciaVer} alVolver={() => setConstanciaVer(null)} textoVolver="Volver a mis pagos y constancias" />;
+    }
 
     const aprobarComprobante = async (p) => {
         if (!confirm(`¿Aprobar el comprobante de pago ${p.nro_operacion || "#" + p.id_pago} de ${p.unidad} por ${soles(p.monto_pagado)}?\nEl sistema emitirá automáticamente la constancia de pago.`)) return;
@@ -770,16 +865,34 @@ function ListaPagos({ usuario, ir, params }) {
         const b = busqueda.toLowerCase();
         return (p.usuario && p.usuario.toLowerCase().includes(b)) ||
                (p.unidad && p.unidad.toLowerCase().includes(b)) ||
-               (p.nro_operacion && p.nro_operacion.toLowerCase().includes(b));
+               (p.nro_operacion && p.nro_operacion.toLowerCase().includes(b)) ||
+               (p.numero_recibo && p.numero_recibo.toLowerCase().includes(b));
     });
+
+    const totalValidadoProp = !esGestion
+        ? (pagos || []).filter((p) => p.estado_pago === "VALIDADO").reduce((s, p) => s + Number(p.monto_pagado || 0), 0)
+        : 0;
+    const totalConstanciasProp = !esGestion
+        ? (pagos || []).filter((p) => p.id_recibo && p.estado_pago === "VALIDADO").length
+        : 0;
+    const totalRevisionProp = !esGestion
+        ? (pagos || []).filter((p) => p.estado_pago === "EN_REVISION").length
+        : 0;
 
     return (
         <div className="card">
-            <h2>{esGestion ? "Pagos registrados y aprobación de comprobantes" : "Mis pagos realizados"}</h2>
-            {!esGestion && <div className="grid" style={{ marginBottom: 14 }}>
-                <Campo label="Propietario:"><input disabled value={usuario.nombreCompleto} /></Campo>
-                <Campo label="Unidad Inmobiliaria:"><input disabled value={usuario.unidad || "-"} /></Campo>
-            </div>}
+            <h2>{esGestion ? "Pagos registrados y aprobación de comprobantes" : "Mis pagos y constancias"}</h2>
+            {!esGestion && <>
+                <div className="grid" style={{ marginBottom: 14 }}>
+                    <Campo label="Propietario:"><input disabled value={usuario.nombreCompleto} /></Campo>
+                    <Campo label="Unidad Inmobiliaria:"><input disabled value={usuario.unidad || "-"} /></Campo>
+                </div>
+                <div className="kpis">
+                    <div className="kpi ok-kpi"><span>Total pagado verificado</span><strong>{soles(totalValidadoProp)}</strong></div>
+                    <div className="kpi"><span>Constancias emitidas</span><strong>{totalConstanciasProp}</strong></div>
+                    <div className={"kpi " + (totalRevisionProp > 0 ? "alerta-kpi" : "")}><span>Pagos en revisión</span><strong>{totalRevisionProp}</strong></div>
+                </div>
+            </>}
             <Resultado res={res} />
             {visor && (
                 <div className="modal-backdrop" onClick={cerrarVisor}>
@@ -812,10 +925,10 @@ function ListaPagos({ usuario, ir, params }) {
                 </Alerta>
             )}
             <div className="barra">
-                <Campo label="Buscar por nombre, dpto o n° operación:">
+                <Campo label={esGestion ? "Buscar por nombre, dpto o n° operación:" : "Buscar por n° operación o constancia:"}>
                     <input
                         type="text"
-                        placeholder="Nombre, departamento o n° operación..."
+                        placeholder={esGestion ? "Nombre, departamento o n° operación..." : "N° operación o N° constancia..."}
                         value={busqueda}
                         onChange={(e) => setBusqueda(e.target.value)}
                     />
@@ -864,9 +977,11 @@ function ListaPagos({ usuario, ir, params }) {
                                                 type="button"
                                                 className="btn chico"
                                                 title="Ver e imprimir constancia de pago"
-                                                onClick={() => ir && ir("constancias", { idRecibo: p.id_recibo })}
+                                                onClick={() => esGestion && ir
+                                                    ? ir("constancias", { idRecibo: p.id_recibo })
+                                                    : setConstanciaVer(p)}
                                             >
-                                                Recibo {p.numero_recibo}
+                                                {esGestion ? `Recibo ${p.numero_recibo}` : `Constancia ${p.numero_recibo}`}
                                             </button>
                                         )}
                                         {esAdmin && p.estado_pago === "EN_REVISION" && <>
@@ -902,92 +1017,7 @@ function Constancias({ usuario, params }) {
     }, [recibos, params]);
 
     if (ver) {
-        const dpto = (ver.unidad || "").split("-").pop().trim();
-        const [anio, mes, dia] = (ver.fecha_emision || ver.fecha_pago || hoyISO()).substring(0, 10).split("-");
-        const nombreMes = MESES[Number(mes) - 1] || mes;
-        const metodoTexto = ver.metodo_pago === "YAPE"
-            ? "Yape"
-            : ver.metodo_pago === "EFECTIVO"
-                ? "Efectivo"
-                : "No especificado";
-        const conceptoRecibo = `Cuota de mantenimiento (${metodoTexto}) - ${periodoTexto(ver.periodo)}`;
-        const esAnulado = ver.estado_pago === "ANULADO";
-        return (
-            <div className="card">
-                <div className="no-print acciones" style={{ marginBottom: 12 }}>
-                    <button className="btn gris" onClick={() => setVer(null)}>← Volver</button>
-                    <button className="btn" onClick={() => window.print()}>Imprimir / Descargar PDF</button>
-                </div>
-                {esAnulado && (
-                    <Alerta tipo="error" titulo="Constancia anulada">
-                        Este pago fue anulado y la constancia no tiene validez vigente. {ver.observacion || ""}
-                    </Alerta>
-                )}
-                <div className="documento" style={{ maxWidth: 680, padding: "24px 28px", position: "relative" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                        <div style={{ textAlign: "center", flex: 1 }}>
-                            <h2 style={{ margin: 0, color: "#1e3a8a", fontSize: 22, letterSpacing: 1 }}>RESIDENCIAL LA CRUCETA</h2>
-                            <div style={{ color: "#1e3a8a", fontWeight: 700, fontSize: 16, marginTop: 2 }}>SURCO — CONSTANCIA DE PAGO</div>
-                            {esAnulado && <div className="sello-anulado">ANULADO</div>}
-                        </div>
-                        <div style={{ fontSize: 18, fontWeight: 700, color: "#334155", textAlign: "right", whiteSpace: "nowrap" }}>
-                            {dpto}
-                        </div>
-                    </div>
-
-                    <div style={{ marginTop: 20 }}>
-                        <div className="recibo-fila">
-                            <span className="etiqueta">Recibí del Sr. (a):</span>
-                            <span style={{ fontSize: 16 }}>{ver.usuario}</span>
-                        </div>
-                        <div className="recibo-fila">
-                            <span className="etiqueta">Departamento:</span>
-                            <span style={{ fontSize: 15 }}>{ver.unidad}</span>
-                        </div>
-                        <div className="recibo-fila">
-                            <span className="etiqueta">La cantidad de:</span>
-                            <span style={{ fontSize: 18, fontWeight: 700, color: "#065f46" }}>{soles(ver.monto_pagado)}</span>
-                        </div>
-                        <div className="recibo-fila">
-                            <span className="etiqueta">Por concepto de:</span>
-                            <span style={{ fontSize: 15 }}>{conceptoRecibo}</span>
-                        </div>
-                        {ver.nro_operacion && (
-                            <div className="recibo-fila">
-                                <span className="etiqueta">N° Operación / Referencia:</span>
-                                <span style={{ fontSize: 15 }}>{ver.nro_operacion}</span>
-                            </div>
-                        )}
-                    </div>
-
-                    <div style={{ textAlign: "right", marginTop: 18, fontSize: 14, color: "#334155" }}>
-                        Surco, <b>{dia}</b> de <b>{nombreMes}</b> de <b>{anio}</b>
-                    </div>
-
-                    <div className="recibo-pie">
-                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                            <div style={{
-                                border: "2px solid #1d4ed8", borderRadius: "50%", padding: "10px 16px",
-                                color: "#1d4ed8", textAlign: "center", fontSize: 10, fontWeight: 700, transform: "rotate(-6deg)"
-                            }}>
-                                <div>EDIFICIO</div>
-                                <div style={{ border: "1px solid #1d4ed8", padding: "1px 6px", margin: "3px 0" }}>LA DIRECTIVA</div>
-                                <div>LA CRUCETA - SURCO</div>
-                            </div>
-                            <div style={{ color: "#dc2626", fontFamily: "Courier New, monospace", fontSize: 22, fontWeight: 700 }}>
-                                N° {ver.numero_recibo}
-                            </div>
-                        </div>
-                        <div style={{ textAlign: "center", minWidth: 180 }}>
-                            <div style={{ fontFamily: "Segoe Print, cursive", fontSize: 16, color: "#1e293b" }}>Rosa Quispe H.</div>
-                            <div style={{ borderTop: "1px dotted #334155", paddingTop: 4, fontWeight: 700, fontSize: 13 }}>
-                                LA DIRECTIVA
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
+        return <VistaConstancia ver={ver} alVolver={() => setVer(null)} />;
     }
 
     const recibosFiltrados = (recibos || []).filter((r) => {
@@ -1062,49 +1092,209 @@ function Constancias({ usuario, params }) {
 function Dashboard({ ir }) {
     const [periodos] = useDatos("/api/cuotas/periodos");
     const [periodo, setPeriodo] = useState("");
+    const [filtroDeuda, setFiltroDeuda] = useState("TODOS");
     const [d, , error] = useDatos(`/api/dashboard?periodo=${periodo}`);
     if (!d) return <Cargando error={error} />;
-    const avance = Number(d.total_emitido) > 0 ? (Number(d.total_recaudado) * 100 / Number(d.total_emitido)).toFixed(1) : 0;
+
+    const emitido = Number(d.total_emitido || 0);
+    const recaudado = Number(d.total_recaudado || 0);
+    const pendiente = Number(d.total_pendiente || 0);
+    const cuotasEmitidas = Number(d.cuotas || 0);
+    const cuotasPagadas = Number(d.pagadas || 0);
+    const cuotasSinPagar = Number(d.sin_pagar_periodo ?? Math.max(0, cuotasEmitidas - cuotasPagadas));
+    const avance = emitido > 0 ? (recaudado * 100 / emitido).toFixed(1) : "0.0";
+    const pctCuotas = cuotasEmitidas > 0 ? Math.round(cuotasPagadas * 100 / cuotasEmitidas) : 0;
+
+    const usuariosDeuda = (d.resumen_usuarios_deuda || []).filter((u) => {
+        if (filtroDeuda === "MOROSO") return u.estado_deuda === "MOROSO";
+        if (filtroDeuda === "DEUDOR") return u.estado_deuda === "DEUDOR";
+        if (filtroDeuda === "PENDIENTE") return u.estado_deuda === "PENDIENTE";
+        return true;
+    });
+    const resumenMeses = d.resumen_meses || [];
+
     return (
-        <div className="card">
-            <h2>Dashboard administrativo</h2>
-            <div className="barra">
-                <Campo label="Periodo">
-                    <select value={periodo || d.periodo} onChange={(e) => setPeriodo(e.target.value)}>
-                        {(periodos || []).map((p) => <option key={p} value={p}>{periodoTexto(p)}</option>)}
-                    </select>
-                </Campo>
-            </div>
-            <h3>Recaudación de {periodoTexto(d.periodo)}</h3>
-            <div className="kpis">
-                <div className="kpi"><span>Total emitido</span><strong>{soles(d.total_emitido)}</strong></div>
-                <div className="kpi ok-kpi"><span>Total recaudado ({avance}%)</span><strong>{soles(d.total_recaudado)}</strong></div>
-                <div className="kpi alerta-kpi"><span>Saldo pendiente del periodo</span><strong>{soles(d.total_pendiente)}</strong></div>
-                <div className="kpi"><span>Cuotas pagadas / emitidas</span><strong>{d.pagadas} / {d.cuotas}</strong></div>
-            </div>
-            <h3>Situación general</h3>
-            <div className="kpis">
-                <div className="kpi"><span>Departamentos activos</span><strong>{d.unidades}</strong></div>
-                <div className="kpi alerta-kpi"><span>Pagos por validar</span><strong>{d.pagos_en_revision}</strong></div>
-                <div className={"kpi " + (Number(d.alertas_seguridad || 0) > 0 ? "alerta-kpi" : "")}>
-                    <span>Alertas de seguridad</span>
-                    <strong style={{ color: Number(d.alertas_seguridad || 0) > 0 ? "#b91c1c" : "#059669" }}>
-                        {d.alertas_seguridad ?? 0}
-                    </strong>
+        <>
+            <div className="card">
+                <h2>Dashboard administrativo</h2>
+                <div className="barra">
+                    <Campo label="Periodo a consultar">
+                        <select value={periodo || d.periodo} onChange={(e) => setPeriodo(e.target.value)}>
+                            {(periodos || []).map((p) => <option key={p} value={p}>{periodoTexto(p)}</option>)}
+                        </select>
+                    </Campo>
                 </div>
-                <div className="kpi"><span>Morosos (&gt; 30 días)</span><strong style={{ color: "#b91c1c" }}>{d.total_morosos ?? d.unidades_morosas}</strong></div>
-                <div className="kpi"><span>Deudores (&le; 30 días)</span><strong style={{ color: "#d97706" }}>{d.total_deudores ?? 0}</strong></div>
-                <div className="kpi"><span>Deuda vencida ({d.cuotas_vencidas} cuotas)</span><strong style={{ color: "#b91c1c" }}>{soles(d.deuda_vencida)}</strong></div>
+
+                <h3>Recaudación y cuotas de {periodoTexto(d.periodo)}</h3>
+                <div className="kpis">
+                    <div className="kpi">
+                        <span>Cuotas emitidas</span>
+                        <strong>{cuotasEmitidas}</strong>
+                    </div>
+                    <div className="kpi ok-kpi">
+                        <span>Cuotas pagadas ({pctCuotas}%)</span>
+                        <strong>{cuotasPagadas}</strong>
+                    </div>
+                    <div className={"kpi " + (cuotasSinPagar > 0 ? "alerta-kpi" : "")}>
+                        <span>Cuotas sin pagar</span>
+                        <strong style={{ color: cuotasSinPagar > 0 ? "#b91c1c" : "#059669" }}>{cuotasSinPagar}</strong>
+                    </div>
+                    <div className="kpi"><span>Total emitido</span><strong>{soles(emitido)}</strong></div>
+                    <div className="kpi ok-kpi"><span>Total recaudado ({avance}%)</span><strong>{soles(recaudado)}</strong></div>
+                    <div className={"kpi " + (pendiente > 0 ? "alerta-kpi" : "ok-kpi")}>
+                        <span>Saldo pendiente del periodo</span>
+                        <strong>{soles(pendiente)}</strong>
+                    </div>
+                </div>
+
+                <div style={{ margin: "-6px 0 18px", background: "#e2e8f0", borderRadius: 999, height: 10, overflow: "hidden" }}
+                     title={`${cuotasPagadas} de ${cuotasEmitidas} cuotas pagadas (${pctCuotas}%)`}>
+                    <div style={{ width: `${pctCuotas}%`, height: "100%", background: "#059669", transition: "width 0.3s ease" }} />
+                </div>
+
+                <h3>Situación general (todos los meses)</h3>
+                <div className="kpis">
+                    <div className="kpi"><span>Departamentos activos</span><strong>{d.unidades}</strong></div>
+                    <div className="kpi alerta-kpi"><span>Pagos por validar</span><strong>{d.pagos_en_revision}</strong></div>
+                    <div className={"kpi " + (Number(d.alertas_seguridad || 0) > 0 ? "alerta-kpi" : "")}>
+                        <span>Alertas de seguridad</span>
+                        <strong style={{ color: Number(d.alertas_seguridad || 0) > 0 ? "#b91c1c" : "#059669" }}>
+                            {d.alertas_seguridad ?? 0}
+                        </strong>
+                    </div>
+                    <div className="kpi">
+                        <span>Usuarios morosos (&gt; 30 días)</span>
+                        <strong style={{ color: "#b91c1c" }}>{d.total_morosos ?? 0}</strong>
+                    </div>
+                    <div className="kpi">
+                        <span>Usuarios deudores (&le; 30 días)</span>
+                        <strong style={{ color: "#d97706" }}>{d.total_deudores ?? 0}</strong>
+                    </div>
+                    <div className="kpi">
+                        <span>Deuda vencida ({d.cuotas_vencidas} cuotas)</span>
+                        <strong style={{ color: "#b91c1c" }}>{soles(d.deuda_vencida)}</strong>
+                    </div>
+                    <div className="kpi alerta-kpi">
+                        <span>Saldo pendiente total acumulado</span>
+                        <strong>{soles(d.saldo_pendiente_acumulado)}</strong>
+                    </div>
+                </div>
+
+                <div className="acciones">
+                    <button className="btn verde" onClick={() => ir("conceptos")}>Conceptos y cálculo de cuotas</button>
+                    <button className="btn" onClick={() => ir("pagos", { estado: "EN_REVISION" })}>Validar pagos ({d.pagos_en_revision})</button>
+                    <button className="btn rojo" onClick={() => ir("morosidad")}>Ver morosidad</button>
+                    <button className="btn naranja" onClick={() => ir("seguridad")}>
+                        Alerta de seguridad ({d.alertas_seguridad ?? 0})
+                    </button>
+                </div>
             </div>
-            <div className="acciones">
-                <button className="btn verde" onClick={() => ir("conceptos")}>Conceptos y cálculo de cuotas</button>
-                <button className="btn" onClick={() => ir("pagos", { estado: "EN_REVISION" })}>Validar pagos ({d.pagos_en_revision})</button>
-                <button className="btn rojo" onClick={() => ir("morosidad")}>Ver morosidad</button>
-                <button className="btn naranja" onClick={() => ir("seguridad")}>
-                    Alerta de seguridad ({d.alertas_seguridad ?? 0})
-                </button>
+
+            <div className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                    <h2 style={{ margin: 0 }}>Resumen de usuarios con cuotas sin pagar</h2>
+                    <select value={filtroDeuda} onChange={(e) => setFiltroDeuda(e.target.value)} style={{ width: "auto", minWidth: 220 }}>
+                        <option value="TODOS">Todos los usuarios con saldo ({(d.resumen_usuarios_deuda || []).length})</option>
+                        <option value="MOROSO">Solo Morosos (&gt; 30 días) ({d.total_morosos ?? 0})</option>
+                        <option value="DEUDOR">Solo Deudores (&le; 30 días) ({d.total_deudores ?? 0})</option>
+                        <option value="PENDIENTE">Solo Pendientes por vencer</option>
+                    </select>
+                </div>
+                <div className="tabla-responsive" style={{ marginTop: 12 }}>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Usuario / Propietario</th>
+                                <th>Unidad</th>
+                                <th className="num">Cuotas pendientes</th>
+                                <th className="num">Máx. atraso (días)</th>
+                                <th>Estado</th>
+                                <th className="num">Saldo pendiente (S/.)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {usuariosDeuda.length === 0 && (
+                                <FilaVacia cols={6} texto="No hay usuarios con cuotas sin pagar en este filtro." />
+                            )}
+                            {usuariosDeuda.map((u) => (
+                                <tr key={u.id_unidad}>
+                                    <td><b>{u.propietario || "Sin propietario"}</b></td>
+                                    <td>{u.unidad}</td>
+                                    <td className="num"><b>{u.cuotas_pendientes}</b>{Number(u.cuotas_vencidas) > 0 ? ` (${u.cuotas_vencidas} venc.)` : ""}</td>
+                                    <td className="num">{Number(u.max_dias_atraso || 0)}</td>
+                                    <td>
+                                        {u.estado_deuda === "MOROSO" ? (
+                                            <span className="badge b-rojo">Moroso (&gt; 30 días)</span>
+                                        ) : u.estado_deuda === "DEUDOR" ? (
+                                            <span className="badge b-amarillo">Deudor (&le; 30 días)</span>
+                                        ) : (
+                                            <span className="badge b-azul">Pendiente (al día)</span>
+                                        )}
+                                    </td>
+                                    <td className="num"><b>{Number(u.saldo_pendiente).toFixed(2)}</b></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        {usuariosDeuda.length > 0 && (
+                            <tfoot>
+                                <tr style={{ background: "#f8fafc", fontWeight: 700 }}>
+                                    <td colSpan="2">Total ({usuariosDeuda.length} usuario(s))</td>
+                                    <td className="num">{usuariosDeuda.reduce((s, u) => s + Number(u.cuotas_pendientes || 0), 0)}</td>
+                                    <td></td>
+                                    <td></td>
+                                    <td className="num">{soles(usuariosDeuda.reduce((s, u) => s + Number(u.saldo_pendiente || 0), 0))}</td>
+                                </tr>
+                            </tfoot>
+                        )}
+                    </table>
+                </div>
             </div>
-        </div>
+
+            {resumenMeses.length > 0 && (
+                <div className="card">
+                    <h2>Balance de cuotas y saldos pendientes por mes</h2>
+                    <div className="tabla-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Periodo</th>
+                                    <th className="num">Emitidas</th>
+                                    <th className="num">Pagadas</th>
+                                    <th className="num">Sin pagar</th>
+                                    <th className="num">Total emitido</th>
+                                    <th className="num">Total recaudado</th>
+                                    <th className="num">Saldo pendiente</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {resumenMeses.map((m) => (
+                                    <tr key={m.periodo} style={m.periodo === d.periodo ? { background: "#eff6ff" } : undefined}>
+                                        <td><b>{periodoTexto(m.periodo)}</b></td>
+                                        <td className="num">{m.cuotas_emitidas}</td>
+                                        <td className="num" style={{ color: "#059669", fontWeight: 600 }}>{m.cuotas_pagadas}</td>
+                                        <td className="num" style={{ color: Number(m.cuotas_sin_pagar) > 0 ? "#b91c1c" : "#64748b", fontWeight: 600 }}>{m.cuotas_sin_pagar}</td>
+                                        <td className="num">{soles(m.total_emitido)}</td>
+                                        <td className="num">{soles(m.total_recaudado)}</td>
+                                        <td className="num"><b>{soles(m.saldo_pendiente)}</b></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                            <tfoot>
+                                <tr style={{ background: "#f1f5f9", fontWeight: 700 }}>
+                                    <td>TOTAL ACUMULADO</td>
+                                    <td className="num">{d.cuotas_emitidas_acumulado}</td>
+                                    <td className="num" style={{ color: "#059669" }}>{d.cuotas_pagadas_acumulado}</td>
+                                    <td className="num" style={{ color: "#b91c1c" }}>{Number(d.cuotas_emitidas_acumulado || 0) - Number(d.cuotas_pagadas_acumulado || 0)}</td>
+                                    <td className="num">{soles(d.total_emitido_acumulado)}</td>
+                                    <td className="num">{soles(d.total_recaudado_acumulado)}</td>
+                                    <td className="num">{soles(d.saldo_pendiente_acumulado)}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+            )}
+        </>
     );
 }
 
@@ -2678,8 +2868,7 @@ function App() {
         ["estado", "Mi estado de cuenta"],
         ["cuotas", "Mis cuotas"],
         ["registrar-pago", "Registrar pago"],
-        ["pagos", "Mis pagos realizados"],
-        ["constancias", "Mis constancias"],
+        ["pagos", "Mis pagos y constancias"],
         ["perfil", "Mi perfil"],
     ];
 

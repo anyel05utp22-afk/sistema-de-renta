@@ -36,7 +36,7 @@ public class PagoService {
                    DATE_FORMAT(p.fecha_pago, '%Y-%m-%d') AS fecha_pago, p.monto_pagado,
                    p.metodo_pago, p.nro_operacion, p.estado_pago,
                    cp.id_comprobante, cp.archivo, cp.estado_validacion, cp.observacion,
-                   r.id_recibo, r.numero_recibo
+                   r.id_recibo, r.numero_recibo, DATE_FORMAT(r.fecha_emision, '%Y-%m-%d') AS fecha_emision_recibo
             FROM pago p
             JOIN cuota c   ON c.id_cuota = p.id_cuota
             JOIN unidad un ON un.id_unidad = c.id_unidad

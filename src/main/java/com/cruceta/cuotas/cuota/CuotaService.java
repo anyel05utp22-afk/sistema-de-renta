@@ -336,25 +336,92 @@ public class CuotaService {
     // ===================== RF-041 Dashboard administrativo =====================
     public Map<String, Object> dashboard(String periodo) {
         detectarVencidas();
+        List<String> todosPeriodos = periodos();
         if (periodo == null || periodo.isBlank()) {
-            List<String> p = periodos();
-            periodo = p.isEmpty() ? "" : p.get(0);
+            periodo = todosPeriodos.isEmpty() ? "" : todosPeriodos.get(0);
         }
+
+        // Resumen del periodo seleccionado
         Map<String, Object> r = new LinkedHashMap<>(jdbc.queryForMap("""
                 SELECT COUNT(*) AS cuotas,
                        COALESCE(SUM(monto_total), 0) AS total_emitido,
                        COALESCE(SUM(monto_pagado), 0) AS total_recaudado,
-                       COALESCE(SUM(saldo), 0) AS total_pendiente,
-                       COALESCE(SUM(estado_cuota = 'PAGADA'), 0) AS pagadas,
-                       COALESCE(SUM(estado_cuota = 'PENDIENTE'), 0) AS pendientes
+                       COALESCE(SUM(GREATEST(saldo, 0)), 0) AS total_pendiente,
+                       COALESCE(SUM(CASE WHEN estado_cuota = 'PAGADA' THEN 1 ELSE 0 END), 0) AS pagadas,
+                       COALESCE(SUM(CASE WHEN estado_cuota = 'PENDIENTE' THEN 1 ELSE 0 END), 0) AS pendientes,
+                       COALESCE(SUM(CASE WHEN estado_cuota = 'VENCIDA' THEN 1 ELSE 0 END), 0) AS vencidas_periodo,
+                       COALESCE(SUM(CASE WHEN monto_en_revision > 0 AND saldo > 0 THEN 1 ELSE 0 END), 0) AS en_revision_periodo,
+                       COALESCE(SUM(CASE WHEN saldo > 0 THEN 1 ELSE 0 END), 0) AS sin_pagar_periodo
                 FROM (""" + VISTA_CUOTA + ") v WHERE v.periodo = ?", periodo));
         r.put("periodo", periodo);
-        r.putAll(jdbc.queryForMap("""
-                SELECT COUNT(DISTINCT id_unidad) AS unidades_morosas, COUNT(*) AS cuotas_vencidas,
-                       COALESCE(SUM(saldo), 0) AS deuda_vencida,
-                       COALESCE(SUM(CASE WHEN dias_atraso > 30 THEN 1 ELSE 0 END), 0) AS total_morosos,
-                       COALESCE(SUM(CASE WHEN dias_atraso <= 30 AND dias_atraso > 0 THEN 1 ELSE 0 END), 0) AS total_deudores
-                FROM (""" + VISTA_CUOTA + ") v WHERE v.estado_cuota = 'VENCIDA'"));
+
+        // Resumen coherente mes por mes (emitido - recaudado = saldo pendiente)
+        List<Map<String, Object>> resumenMeses = jdbc.queryForList("""
+                SELECT v.periodo,
+                       COUNT(*) AS cuotas_emitidas,
+                       COALESCE(SUM(CASE WHEN v.estado_cuota = 'PAGADA' THEN 1 ELSE 0 END), 0) AS cuotas_pagadas,
+                       COALESCE(SUM(CASE WHEN v.saldo > 0 THEN 1 ELSE 0 END), 0) AS cuotas_sin_pagar,
+                       COALESCE(SUM(CASE WHEN v.estado_cuota = 'VENCIDA' THEN 1 ELSE 0 END), 0) AS cuotas_vencidas,
+                       COALESCE(SUM(v.monto_total), 0) AS total_emitido,
+                       COALESCE(SUM(v.monto_pagado), 0) AS total_recaudado,
+                       COALESCE(SUM(GREATEST(v.saldo, 0)), 0) AS saldo_pendiente
+                FROM (""" + VISTA_CUOTA + ") v GROUP BY v.periodo ORDER BY v.periodo DESC");
+
+        BigDecimal emitidoAcum = BigDecimal.ZERO;
+        BigDecimal recaudadoAcum = BigDecimal.ZERO;
+        BigDecimal pendienteAcum = BigDecimal.ZERO;
+        int cuotasEmitidasAcum = 0;
+        int cuotasPagadasAcum = 0;
+        for (Map<String, Object> m : resumenMeses) {
+            emitidoAcum = emitidoAcum.add((BigDecimal) m.get("total_emitido"));
+            recaudadoAcum = recaudadoAcum.add((BigDecimal) m.get("total_recaudado"));
+            pendienteAcum = pendienteAcum.add((BigDecimal) m.get("saldo_pendiente"));
+            cuotasEmitidasAcum += ((Number) m.get("cuotas_emitidas")).intValue();
+            cuotasPagadasAcum += ((Number) m.get("cuotas_pagadas")).intValue();
+        }
+        r.put("resumen_meses", resumenMeses);
+        r.put("total_emitido_acumulado", emitidoAcum);
+        r.put("total_recaudado_acumulado", recaudadoAcum);
+        r.put("saldo_pendiente_acumulado", pendienteAcum);
+        r.put("cuotas_emitidas_acumulado", cuotasEmitidasAcum);
+        r.put("cuotas_pagadas_acumulado", cuotasPagadasAcum);
+
+        // Resumen por usuario/departamento con cuotas sin pagar (morosos > 30d, deudores <= 30d, pendientes)
+        List<Map<String, Object>> usuariosDeuda = jdbc.queryForList("""
+                SELECT v.id_unidad,
+                       MAX(v.unidad) AS unidad,
+                       MAX(v.propietario) AS propietario,
+                       COUNT(*) AS cuotas_pendientes,
+                       COALESCE(SUM(CASE WHEN v.estado_cuota = 'VENCIDA' THEN 1 ELSE 0 END), 0) AS cuotas_vencidas,
+                       MAX(CASE WHEN v.estado_cuota = 'VENCIDA' THEN v.dias_atraso ELSE 0 END) AS max_dias_atraso,
+                       COALESCE(SUM(GREATEST(v.saldo, 0)), 0) AS saldo_pendiente,
+                       COALESCE(SUM(CASE WHEN v.estado_cuota = 'VENCIDA' THEN GREATEST(v.saldo, 0) ELSE 0 END), 0) AS saldo_vencido,
+                       CASE
+                           WHEN MAX(CASE WHEN v.estado_cuota = 'VENCIDA' THEN v.dias_atraso ELSE 0 END) > 30 THEN 'MOROSO'
+                           WHEN MAX(CASE WHEN v.estado_cuota = 'VENCIDA' THEN v.dias_atraso ELSE 0 END) > 0 THEN 'DEUDOR'
+                           ELSE 'PENDIENTE'
+                       END AS estado_deuda
+                FROM (""" + VISTA_CUOTA + ") v WHERE v.saldo > 0 GROUP BY v.id_unidad ORDER BY max_dias_atraso DESC, saldo_pendiente DESC, unidad ASC");
+
+        int totalMorosos = 0;
+        int totalDeudores = 0;
+        int cuotasVencidasTotal = 0;
+        BigDecimal deudaVencidaTotal = BigDecimal.ZERO;
+        for (Map<String, Object> u : usuariosDeuda) {
+            String est = String.valueOf(u.get("estado_deuda"));
+            if ("MOROSO".equals(est)) totalMorosos++;
+            else if ("DEUDOR".equals(est)) totalDeudores++;
+            cuotasVencidasTotal += ((Number) u.get("cuotas_vencidas")).intValue();
+            deudaVencidaTotal = deudaVencidaTotal.add((BigDecimal) u.get("saldo_vencido"));
+        }
+
+        r.put("resumen_usuarios_deuda", usuariosDeuda);
+        r.put("unidades_morosas", totalMorosos + totalDeudores);
+        r.put("total_morosos", totalMorosos);
+        r.put("total_deudores", totalDeudores);
+        r.put("cuotas_vencidas", cuotasVencidasTotal);
+        r.put("deuda_vencida", deudaVencidaTotal);
+
         r.put("pagos_en_revision", jdbc.queryForObject("SELECT COUNT(*) FROM pago WHERE estado_pago = 'EN_REVISION'", Integer.class));
         Integer alertasSeguridad = 0;
         try {
