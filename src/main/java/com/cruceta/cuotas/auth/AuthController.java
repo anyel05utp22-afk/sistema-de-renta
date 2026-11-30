@@ -117,8 +117,9 @@ public class AuthController {
     @PostMapping("/seguridad/solicitudes/{id}/rechazar")
     public Map<String, Object> rechazarSolicitud(@RequestHeader(value = "Authorization", required = false) String a,
                                                  @PathVariable int id,
-                                                 @RequestBody Map<String, Object> body) {
+                                                 @RequestBody(required = false) Map<String, Object> body) {
         Sesion s = auth.requerirAdmin(a);
-        return recuperacion.rechazar(id, s.idUsuario(), Datos.texto(body, "motivo"));
+        String motivo = body == null ? "" : Datos.texto(body, "motivo");
+        return recuperacion.rechazar(id, s.idUsuario(), motivo);
     }
 }

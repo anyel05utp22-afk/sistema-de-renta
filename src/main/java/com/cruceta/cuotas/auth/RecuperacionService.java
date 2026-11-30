@@ -235,17 +235,23 @@ public class RecuperacionService {
                 idSolicitud);
         if (filas.isEmpty()) throw ApiException.noEncontrado("Solicitud no encontrada.");
         Map<String, Object> s = filas.get(0);
-        if (!"PENDIENTE".equals(s.get("estado"))) {
-            throw ApiException.validacion("La solicitud ya fue procesada (estado: " + s.get("estado") + ").");
+        String estadoActual = String.valueOf(s.get("estado"));
+        if (!"PENDIENTE".equals(estadoActual) && !"APROBADA".equals(estadoActual)) {
+            throw ApiException.validacion("La solicitud ya fue procesada (estado: " + estadoActual + ").");
         }
         int idUsuario = ((Number) s.get("id_usuario")).intValue();
+        String correo = String.valueOf(s.get("correo"));
         jdbc.update("""
                 UPDATE solicitud_recuperacion
                 SET estado = 'RECHAZADA', observacion = ?, fecha_resolucion = NOW(), resuelto_por = ?
                 WHERE id_solicitud = ?""", motivo.trim(), idAdmin, idSolicitud);
         // Al rechazar la solicitud, se reactiva la cuenta del usuario con su contrasena original
-        jdbc.update("UPDATE usuario SET estado_cuenta = 'ACTIVO' WHERE id_usuario = ?", idUsuario);
-        return Map.of("mensaje", "Solicitud #" + idSolicitud + " rechazada. La cuenta fue reactivada con su contrasena anterior.");
+        jdbc.update("""
+                UPDATE usuario
+                SET estado_cuenta = 'ACTIVO', intentos_fallidos = 0, bloqueado_hasta = NULL
+                WHERE id_usuario = ?""", idUsuario);
+        auth.limpiarIntentosCorreo(correo);
+        return Map.of("mensaje", "Solicitud #" + idSolicitud + " rechazada. La cuenta (" + correo + ") fue reactivada con su contrasena anterior.");
     }
 
     // ---------------------------------------------------------------

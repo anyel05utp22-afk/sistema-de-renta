@@ -476,4 +476,28 @@ class SecurityFixesTest {
         orden.verify(jdbc).queryForList("SELECT id_cuota FROM cuota WHERE id_cuota = ? FOR UPDATE", 42);
         orden.verify(cuotas).obtener(admin, 42);
     }
+
+    @Test
+    void rf005_rechazarSolicitudRecuperacionReactivaCuentaYLimpiaIntentos() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AuthService auth = mock(AuthService.class);
+        RecuperacionService rec = new RecuperacionService(jdbc, auth);
+
+        when(jdbc.queryForList(contains("WHERE id_solicitud = ?"), eq(25)))
+                .thenReturn(List.of(Map.of(
+                        "id_solicitud", 25,
+                        "id_usuario", 18,
+                        "correo", "kevin@delgado.com",
+                        "estado", "PENDIENTE")));
+
+        // Sin motivo debe rechazar con validacion
+        assertThrows(ApiException.class, () -> rec.rechazar(25, 1, "   "));
+
+        // Con motivo valido marca RECHAZADA, reactiva cuenta y limpia intentos de login
+        Map<String, Object> r = rec.rechazar(25, 1, "Comprobante no corresponde");
+        assertTrue(r.get("mensaje").toString().contains("reactivada"));
+        verify(jdbc).update(contains("SET estado = 'RECHAZADA'"), eq("Comprobante no corresponde"), eq(1), eq(25));
+        verify(jdbc).update(contains("SET estado_cuenta = 'ACTIVO'"), eq(18));
+        verify(auth).limpiarIntentosCorreo("kevin@delgado.com");
+    }
 }

@@ -291,6 +291,49 @@ function ModalComprobante({ visor, onCerrar }) {
     return ReactDOM.createPortal ? ReactDOM.createPortal(contenido, document.body) : contenido;
 }
 
+/** Modal reutilizable para rechazar solicitudes o comprobantes con motivo obligatorio. */
+function ModalRechazo({ abierto, titulo, descripcion, textoConfirmar, motivo, onChangeMotivo, error, enviando, onConfirmar, onCancelar }) {
+    useEffect(() => {
+        if (!abierto) return;
+        const onKey = (e) => { if (e.key === "Escape" && !enviando) onCancelar(); };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [abierto, enviando, onCancelar]);
+
+    if (!abierto) return null;
+    const contenido = (
+        <div className="modal-backdrop" onClick={() => !enviando && onCancelar()} role="dialog" aria-modal="true" aria-label={titulo}>
+            <div className="modal-box" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+                <div className="modal-head">
+                    <h3>{titulo}</h3>
+                    <button type="button" className="btn chico blanco" disabled={enviando} onClick={onCancelar}>Cerrar</button>
+                </div>
+                <div className="modal-body" style={{ textAlign: "left", background: "#ffffff", padding: 20 }}>
+                    {descripcion && <Alerta tipo="warn">{descripcion}</Alerta>}
+                    <Campo label="Motivo del rechazo" requerido error={error}>
+                        <textarea
+                            rows="3"
+                            autoFocus
+                            placeholder="Escribe el motivo del rechazo..."
+                            value={motivo}
+                            disabled={enviando}
+                            className={error ? "invalido" : ""}
+                            onChange={(e) => onChangeMotivo(e.target.value)}
+                        />
+                    </Campo>
+                    <div className="acciones" style={{ marginTop: 16, justifyContent: "flex-end" }}>
+                        <button type="button" className="btn blanco" disabled={enviando} onClick={onCancelar}>Cancelar</button>
+                        <button type="button" className="btn rojo-solido" disabled={enviando} onClick={onConfirmar}>
+                            {enviando ? "Procesando..." : (textoConfirmar || "Confirmar rechazo")}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+    return ReactDOM.createPortal ? ReactDOM.createPortal(contenido, document.body) : contenido;
+}
+
 function InputContrasena(props) {
     const [visible, setVisible] = useState(false);
     return (
@@ -960,7 +1003,7 @@ function ListaPagos({ usuario, ir, params }) {
     const [estado, setEstado] = useState(params && params.estado !== undefined ? params.estado : "");
     const [busqueda, setBusqueda] = useState("");
     const [pagos, recargar, error] = useDatos(`/api/pagos?estado=${estado}`);
-    const [rechazo, setRechazo] = useState(null); // {id, motivo}
+    const [rechazo, setRechazo] = useState(null); // {id, motivo, error, enviando}
     const [visor, setVisor] = useState(null); // {blobUrl, contentType, nombre, titulo}
     const [constanciaVer, setConstanciaVer] = useState(null);
     const [cargandoComp, setCargandoComp] = useState(false);
@@ -999,16 +1042,19 @@ function ListaPagos({ usuario, ir, params }) {
     };
 
     const rechazar = async () => {
-        if (!rechazo.motivo.trim()) {
-            setRes({ ok: false, titulo: "¡Falta el motivo!", mensaje: "Debe registrar el motivo del rechazo." });
+        if (!rechazo || !rechazo.motivo.trim()) {
+            setRechazo((r) => r ? { ...r, error: "Debe registrar el motivo del rechazo." } : r);
             return;
         }
+        setRechazo((r) => r ? { ...r, enviando: true, error: null } : r);
         try {
-            const r = await API.post(`/api/pagos/${rechazo.id}/rechazar`, { motivo: rechazo.motivo });
+            const r = await API.post(`/api/pagos/${rechazo.id}/rechazar`, { motivo: rechazo.motivo.trim() });
             setRes({ ok: true, titulo: "Comprobante rechazado", mensaje: r.mensaje });
             setRechazo(null);
             recargar();
-        } catch (e) { setRes({ ok: false, mensaje: e.message }); }
+        } catch (e) {
+            setRechazo((r) => r ? { ...r, enviando: false, error: e.message } : r);
+        }
     };
 
     const verComprobante = async (p) => {
@@ -1065,16 +1111,18 @@ function ListaPagos({ usuario, ir, params }) {
             </>}
             <Resultado res={res} />
             <ModalComprobante visor={visor} onCerrar={cerrarVisor} />
-            {rechazo && (
-                <Alerta tipo="warn" titulo={"Rechazar comprobante de pago #" + rechazo.id}>
-                    <textarea rows="2" placeholder="Motivo del rechazo (obligatorio)" value={rechazo.motivo}
-                        onChange={(e) => setRechazo({ ...rechazo, motivo: e.target.value })} />
-                    <div className="acciones" style={{ marginTop: 8 }}>
-                        <button className="btn rojo chico" onClick={rechazar}>Confirmar rechazo</button>
-                        <button className="btn gris chico" onClick={() => setRechazo(null)}>Cancelar</button>
-                    </div>
-                </Alerta>
-            )}
+            <ModalRechazo
+                abierto={Boolean(rechazo)}
+                titulo={rechazo ? `Rechazar comprobante de pago #${rechazo.id}` : ""}
+                descripcion="El propietario podrá volver a registrar el pago con un comprobante válido."
+                textoConfirmar="Confirmar rechazo"
+                motivo={rechazo ? rechazo.motivo : ""}
+                error={rechazo ? rechazo.error : null}
+                enviando={Boolean(rechazo && rechazo.enviando)}
+                onChangeMotivo={(m) => setRechazo((r) => r ? { ...r, motivo: m, error: null } : r)}
+                onConfirmar={rechazar}
+                onCancelar={() => setRechazo(null)}
+            />
             <div className="barra">
                 <Campo label={esGestion ? "Buscar por nombre, dpto o n° operación:" : "Buscar por n° operación o constancia:"}>
                     <input
@@ -1497,17 +1545,18 @@ function AlertasSeguridad() {
     };
 
     const rechazar = async () => {
-        if (!rechazo.motivo.trim()) {
-            setRes({ ok: false, titulo: "¡Falta el motivo!", mensaje: "Debe ingresar el motivo del rechazo." });
+        if (!rechazo || !rechazo.motivo.trim()) {
+            setRechazo((r) => r ? { ...r, error: "Debe ingresar el motivo del rechazo." } : r);
             return;
         }
+        setRechazo((r) => r ? { ...r, enviando: true, error: null } : r);
         try {
-            const r = await API.post(`/api/seguridad/solicitudes/${rechazo.id}/rechazar`, { motivo: rechazo.motivo });
-            setRes({ ok: true, titulo: "Solicitud rechazada", mensaje: r.mensaje });
+            const r = await API.post(`/api/seguridad/solicitudes/${rechazo.id}/rechazar`, { motivo: rechazo.motivo.trim() });
+            setRes({ ok: true, titulo: "Solicitud rechazada y cuenta reactivada", mensaje: r.mensaje });
             setRechazo(null);
             recargar();
         } catch (e) {
-            setRes({ ok: false, mensaje: e.message });
+            setRechazo((r) => r ? { ...r, enviando: false, error: e.message } : r);
         }
     };
 
@@ -1526,16 +1575,20 @@ function AlertasSeguridad() {
 
             <ModalComprobante visor={visor} onCerrar={cerrarVisor} />
 
-            {rechazo && (
-                <Alerta tipo="warn" titulo={"Rechazar solicitud #" + rechazo.id}>
-                    <textarea rows="2" placeholder="Motivo del rechazo (obligatorio)" value={rechazo.motivo}
-                        onChange={(e) => setRechazo({ ...rechazo, motivo: e.target.value })} />
-                    <div className="acciones" style={{ marginTop: 8 }}>
-                        <button className="btn rojo chico" onClick={rechazar}>Confirmar rechazo</button>
-                        <button className="btn gris chico" onClick={() => setRechazo(null)}>Cancelar</button>
-                    </div>
-                </Alerta>
-            )}
+            <ModalRechazo
+                abierto={Boolean(rechazo)}
+                titulo={rechazo ? `Rechazar solicitud #${rechazo.id}` : ""}
+                descripcion={rechazo
+                    ? `Al rechazar la solicitud de ${rechazo.usuario || "este usuario"} (${rechazo.correo || ""}), su cuenta volverá a estado Activo con su contraseña anterior.`
+                    : ""}
+                textoConfirmar="Rechazar y reactivar cuenta"
+                motivo={rechazo ? rechazo.motivo : ""}
+                error={rechazo ? rechazo.error : null}
+                enviando={Boolean(rechazo && rechazo.enviando)}
+                onChangeMotivo={(m) => setRechazo((r) => r ? { ...r, motivo: m, error: null } : r)}
+                onConfirmar={rechazar}
+                onCancelar={() => setRechazo(null)}
+            />
 
             <div className="kpis">
                 <div className={"kpi " + (pendientes > 0 ? "alerta-kpi" : "")}>
@@ -1591,10 +1644,15 @@ function AlertasSeguridad() {
                                         <button type="button" className="btn chico blanco" disabled={cargandoComp} onClick={() => verBoleta(s)}>
                                             Ver boleta
                                         </button>
-                                        {s.estado === "PENDIENTE" && <>
-                                            <button type="button" className="btn chico verde" onClick={() => aprobar(s)}>Aprobar</button>
-                                            <button type="button" className="btn chico rojo" onClick={() => setRechazo({ id: s.id_solicitud, motivo: "" })}>Rechazar</button>
-                                        </>}
+                                        {s.estado === "PENDIENTE" && (
+                                            <button type="button" className="btn chico" onClick={() => aprobar(s)}>Aprobar</button>
+                                        )}
+                                        {(s.estado === "PENDIENTE" || s.estado === "APROBADA") && (
+                                            <button type="button" className="btn chico rojo"
+                                                onClick={() => setRechazo({ id: s.id_solicitud, usuario: s.usuario, correo: s.correo, motivo: "", error: null, enviando: false })}>
+                                                Rechazar
+                                            </button>
+                                        )}
                                     </td>
                                 </tr>
                             ))}
