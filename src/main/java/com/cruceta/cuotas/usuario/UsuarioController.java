@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * RF-001 Registrar propietario o residente, RF-006 Asignar roles,
@@ -97,8 +98,7 @@ public class UsuarioController {
         if (esTemporal) {
             contrasenaInicial = AuthService.generarContrasenaTemporal();
         } else {
-            if (contrasena.length() < AuthService.MIN_CONTRASENA)
-                throw ApiException.validacion("La contrasena debe tener al menos " + AuthService.MIN_CONTRASENA + " caracteres.");
+            AuthService.validarPolitica(contrasena);
             if (contrasena.equals(dni))
                 throw ApiException.validacion("La contrasena no puede ser igual al DNI.");
             contrasenaInicial = contrasena;
@@ -139,8 +139,11 @@ public class UsuarioController {
         Integer idRol = Datos.entero(b.get("id_rol"));
         if (idRol == null) throw ApiException.validacion("Seleccione un rol.");
         if (id == s.idUsuario()) throw ApiException.validacion("No puede cambiar su propio rol.");
+        if (!existe("SELECT COUNT(*) FROM rol WHERE id_rol = ?", idRol))
+            throw ApiException.validacion("El rol seleccionado no existe.");
         int n = jdbc.update("UPDATE usuario SET id_rol = ? WHERE id_usuario = ?", idRol, id);
         if (n == 0) throw ApiException.noEncontrado("Usuario no encontrado.");
+        auth.invalidarSesionesDeUsuario(id);
         return Map.of("mensaje", "Rol asignado correctamente.");
     }
 
@@ -150,6 +153,8 @@ public class UsuarioController {
                                              @PathVariable int id, @RequestBody Map<String, Object> b) {
         Sesion s = auth.requerirAdmin(a);
         String estado = Datos.obligatorio(b, "estado", "Estado");
+        if (!Set.of("ACTIVO", "INACTIVO").contains(estado))
+            throw ApiException.validacion("Estado no valido.");
         boolean confirmar = Boolean.parseBoolean(Datos.texto(b, "confirmar"));
         if (id == s.idUsuario()) throw ApiException.validacion("No puede desactivar su propia cuenta.");
 
@@ -216,11 +221,11 @@ public class UsuarioController {
             String guardada = jdbc.queryForObject("SELECT contrasena FROM usuario WHERE id_usuario = ?", String.class, s.idUsuario());
             if (!AuthService.verificarContrasena(actual, guardada))
                 throw ApiException.validacion("La contrasena actual no es correcta.");
-            if (nueva.length() < AuthService.MIN_CONTRASENA)
-                throw ApiException.validacion("La nueva contrasena debe tener al menos " + AuthService.MIN_CONTRASENA + " caracteres.");
+            AuthService.validarPolitica(nueva);
             jdbc.update("UPDATE usuario SET contrasena = ?, debe_cambiar_contrasena = 0 WHERE id_usuario = ?",
                     AuthService.hash(nueva), s.idUsuario());
             auth.marcarContrasenaCambiada(s.idUsuario());
+            auth.invalidarOtrasSesiones(s.idUsuario(), a);
         }
         return Map.of("mensaje", "Perfil actualizado correctamente.");
     }

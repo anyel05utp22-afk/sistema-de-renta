@@ -78,6 +78,8 @@ public class PagoService {
     public Map<String, Object> registrar(Sesion s, Integer idCuota, String montoTxt, String metodo,
                                          String nroOperacion, String fechaTxt, MultipartFile archivo) {
         if (idCuota == null) throw ApiException.validacion("Seleccione la cuota que desea pagar.");
+        // Bloqueo pesimista sobre la cuota para evitar doble pago concurrente
+        jdbc.queryForList("SELECT id_cuota FROM cuota WHERE id_cuota = ? FOR UPDATE", idCuota);
         Map<String, Object> cuota = cuotas.obtener(s, idCuota); // valida existencia y pertenencia
         if ("PAGADA".equals(cuota.get("estado_cuota")))
             throw ApiException.validacion("La cuota seleccionada ya se encuentra pagada.");

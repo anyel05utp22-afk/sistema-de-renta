@@ -3,7 +3,10 @@ package com.cruceta.cuotas.cuota;
 import com.cruceta.cuotas.auth.Sesion;
 import com.cruceta.cuotas.comun.ApiException;
 import com.cruceta.cuotas.comun.Datos;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,6 +65,16 @@ public class CuotaService {
                                   AND p.estado_pago IN ('VALIDADO', 'EN_REVISION'))""");
     }
 
+    @Scheduled(cron = "0 5 0 * * *", zone = "America/Lima")
+    public void tareaDetectarVencidas() {
+        detectarVencidas();
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void detectarAlIniciar() {
+        detectarVencidas();
+    }
+
     /** Recalcula el estado de la cuota segun lo pagado (se usa al validar/rechazar pagos). */
     public void actualizarEstado(int idCuota) {
         Map<String, Object> c = jdbc.queryForMap(VISTA_CUOTA + " WHERE x.id_cuota = ?", idCuota);
@@ -76,7 +89,6 @@ public class CuotaService {
 
     // ===================== RF-012 Consultar cuota =====================
     public List<Map<String, Object>> listar(Sesion s, String periodo, String estado, Integer idUnidad) {
-        detectarVencidas();
         StringBuilder sql = new StringBuilder(VISTA_CUOTA + " WHERE 1=1");
         List<Object> params = new ArrayList<>();
         if (!s.tieneAccesoGestion()) idUnidad = s.idUnidad() == null ? -1 : s.idUnidad();
@@ -121,16 +133,20 @@ public class CuotaService {
         if (gastos == null || gastos.isEmpty())
             throw ApiException.validacion("Ingrese el gasto del mes de al menos un concepto.");
 
+        int exoneradosActivos = exoneradosVigilanciaActivos();
+        Set<Integer> vistos = new HashSet<>();
         List<Map<String, Object>> detalle = new ArrayList<>();
         BigDecimal totalEdificio = BigDecimal.ZERO, generalPorUnidad = BigDecimal.ZERO, vigilanciaPorUnidad = BigDecimal.ZERO;
         for (Map<String, Object> g : gastos) {
             Integer idConcepto = Datos.entero(g.get("id_concepto"));
+            if (idConcepto == null) throw ApiException.validacion("Seleccione un concepto valido.");
+            if (!vistos.add(idConcepto)) throw ApiException.validacion("Concepto repetido.");
             String nombre = jdbc.queryForObject("SELECT nombre_concepto FROM concepto_cobro WHERE id_concepto = ?", String.class, idConcepto);
             // Flujo alternativo: "si falta un valor necesario para el calculo, informa el dato faltante"
             BigDecimal gasto = Datos.monto(g.get("monto"), nombre);
             if (gasto.signum() < 0) throw ApiException.validacion("El gasto de " + nombre + " no puede ser negativo.");
             boolean vig = esVigilancia(nombre);
-            int divisor = vig ? Math.max(1, unidades - EXONERADOS_VIGILANCIA.size()) : unidades;
+            int divisor = vig ? Math.max(1, unidades - exoneradosActivos) : unidades;
             BigDecimal parte = gasto.divide(BigDecimal.valueOf(divisor), 2, RoundingMode.HALF_UP);
             totalEdificio = totalEdificio.add(gasto);
             if (vig) vigilanciaPorUnidad = vigilanciaPorUnidad.add(parte);
@@ -170,6 +186,11 @@ public class CuotaService {
                 .map(d -> (BigDecimal) d.get("por_unidad")).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal diferencia = ((BigDecimal) calculo.get("monto_sin_vigilancia")).subtract(sumaGen);
 
+        int idxAjuste = -1;
+        for (int i = 0; i < detalle.size(); i++) {
+            if (!Boolean.TRUE.equals(detalle.get(i).get("es_vigilancia"))) idxAjuste = i;
+        }
+
         int generadas = 0, omitidas = 0;
         for (Map<String, Object> u : unidades) {
             Integer idUnidad = ((Number) u.get("id_unidad")).intValue();
@@ -181,16 +202,14 @@ public class CuotaService {
             jdbc.update("INSERT INTO cuota (id_unidad, periodo, fecha_emision, fecha_vencimiento, estado_cuota) VALUES (?,?,CURDATE(),?, 'PENDIENTE')",
                     idUnidad, periodo, venc);
             Integer idCuota = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class);
-            boolean ajusteAplicado = false;
             for (int i = 0; i < detalle.size(); i++) {
                 Map<String, Object> d = detalle.get(i);
                 boolean vig = Boolean.TRUE.equals(d.get("es_vigilancia"));
                 BigDecimal monto = (BigDecimal) d.get("por_unidad");
                 if (vig && exoneradoVig) {
                     monto = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-                } else if (!vig && !ajusteAplicado && i == detalle.size() - 2) {
+                } else if (!vig && i == idxAjuste) {
                     monto = monto.add(diferencia);
-                    ajusteAplicado = true;
                 }
                 jdbc.update("INSERT INTO detalle_cuota (id_cuota, id_concepto, monto_concepto) VALUES (?,?,?)",
                         idCuota, d.get("id_concepto"), monto);
@@ -200,6 +219,14 @@ public class CuotaService {
         // Flujo alternativo: "si una unidad ya tiene una cuota para el periodo, el sistema evita duplicarla"
         if (generadas == 0)
             throw ApiException.validacion("Todas las unidades ya tienen una cuota generada para el periodo " + periodo + ".");
+
+        // Registrar los gastos reales ingresados en gasto_mensual para rendicion de cuentas
+        for (Map<String, Object> d : detalle) {
+            jdbc.update("""
+                    INSERT INTO gasto_mensual (periodo, id_concepto, monto) VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE monto = VALUES(monto)""",
+                    periodo, d.get("id_concepto"), d.get("gasto"));
+        }
 
         Map<String, Object> r = new LinkedHashMap<>(calculo);
         r.put("generadas", generadas);
@@ -235,7 +262,6 @@ public class CuotaService {
     public Map<String, Object> estadoCuenta(Sesion s, Integer idUnidad) {
         if (!s.tieneAccesoGestion()) idUnidad = s.idUnidad();
         if (idUnidad == null) throw ApiException.validacion("Seleccione un departamento.");
-        detectarVencidas();
         Map<String, Object> r = new LinkedHashMap<>(jdbc.queryForMap("""
                 SELECT un.id_unidad, CONCAT(un.bloque, ' - Dpto. ', un.numero_unidad) AS unidad,
                        (SELECT CONCAT(u.nombre, ' ', u.apellido) FROM usuario u
@@ -260,7 +286,6 @@ public class CuotaService {
     }
 
     public List<Map<String, Object>> morosidadFiltrada(String filtro) {
-        detectarVencidas();
         String condicion;
         if ("PENDIENTE".equalsIgnoreCase(filtro)) {
             condicion = "v.estado_cuota = 'PENDIENTE'";
@@ -290,11 +315,10 @@ public class CuotaService {
         BigDecimal saldo = (BigDecimal) c.get("saldo");
         String periodo = (String) c.get("periodo");
         return Map.of("ok", true,
-                "mensaje", "Recordatorio de cobro enviado a " + prop + " (" + unidad + ") por el periodo " + periodo + " (Saldo: S/. " + saldo + ").");
+                "mensaje", "Recordatorio de cobro registrado, pendiente de envio para " + prop + " (" + unidad + ") por el periodo " + periodo + " (Saldo: S/. " + saldo + ").");
     }
 
     public Map<String, Object> recordatorioMasivo(String periodo) {
-        detectarVencidas();
         String sql = VISTA_CUOTA + " WHERE x.estado_cuota IN ('PENDIENTE', 'VENCIDA')";
         List<Object> p = new ArrayList<>();
         if (periodo != null && !periodo.isBlank()) {
@@ -303,12 +327,11 @@ public class CuotaService {
         }
         List<Map<String, Object>> pendientes = jdbc.queryForList(sql, p.toArray());
         return Map.of("ok", true, "total_notificados", pendientes.size(),
-                "mensaje", "Se enviaron " + pendientes.size() + " recordatorios de cobro a los departamentos con saldo pendiente.");
+                "mensaje", "Se registraron " + pendientes.size() + " recordatorio(s) de cobro, pendientes de envio para los departamentos con saldo pendiente.");
     }
 
     // ===================== Alertar morosidad =====================
     public Map<String, Object> alertarMorosidad(Integer idCuota) {
-        detectarVencidas();
         if (idCuota != null) {
             List<Map<String, Object>> filas = jdbc.queryForList(VISTA_CUOTA + " WHERE x.id_cuota = ?", idCuota);
             if (filas.isEmpty()) throw ApiException.noEncontrado("La cuota solicitada no existe.");
@@ -321,7 +344,7 @@ public class CuotaService {
                     : dias > 0 ? "deuda vencida (" + dias + " dias de atraso)"
                     : "cuota pendiente";
             return Map.of("ok", true,
-                    "mensaje", "Alerta formal emitida a " + prop + " (" + unidad + ") por " + tipoDeuda + " de S/. " + saldo + ".");
+                    "mensaje", "Alerta formal registrada, pendiente de envio para " + prop + " (" + unidad + ") por " + tipoDeuda + " de S/. " + saldo + ".");
         }
         List<Map<String, Object>> vencidas = morosidad();
         long dptosUnicos = vencidas.stream().map(m -> m.get("id_unidad")).filter(Objects::nonNull).distinct().count();
@@ -330,12 +353,11 @@ public class CuotaService {
                     "mensaje", "No hay departamentos con cuotas vencidas para alertar.");
         }
         return Map.of("ok", true, "total_alertados", dptosUnicos,
-                "mensaje", "Alerta formal de morosidad enviada a " + dptosUnicos + " departamento(s) (" + vencidas.size() + " cuota(s) vencida(s)).");
+                "mensaje", "Alerta formal de morosidad registrada, pendiente de envio para " + dptosUnicos + " departamento(s) (" + vencidas.size() + " cuota(s) vencida(s)).");
     }
 
     // ===================== RF-041 Dashboard administrativo =====================
     public Map<String, Object> dashboard(String periodo) {
-        detectarVencidas();
         List<String> todosPeriodos = periodos();
         if (periodo == null || periodo.isBlank()) {
             periodo = todosPeriodos.isEmpty() ? "" : todosPeriodos.get(0);
@@ -435,6 +457,13 @@ public class CuotaService {
 
     private int unidadesActivas() {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM unidad WHERE estado = 'ACTIVA'", Integer.class);
+        return n == null ? 0 : n;
+    }
+
+    private int exoneradosVigilanciaActivos() {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM unidad WHERE estado = 'ACTIVA' AND numero_unidad IN (?,?,?,?,?)",
+                Integer.class, EXONERADOS_VIGILANCIA.toArray());
         return n == null ? 0 : n;
     }
 }

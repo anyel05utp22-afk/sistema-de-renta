@@ -6,7 +6,6 @@
 DROP DATABASE IF EXISTS edificio_cruceta;
 CREATE DATABASE edificio_cruceta CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE edificio_cruceta;
-
 -- =====================================================================
 --  EDIFICIO LA CRUCETA - Sistema de cobro de cuotas de mantenimiento
 --  Esquema basado en el diagrama de clases / BD del proyecto.
@@ -126,6 +125,14 @@ CREATE TABLE IF NOT EXISTS solicitud_recuperacion (
     fecha_resolucion  DATETIME     NULL,
     resuelto_por      INT          NULL,
     CONSTRAINT fk_sol_rec_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
+);
+
+CREATE TABLE IF NOT EXISTS gasto_mensual (
+    periodo      VARCHAR(7)    NOT NULL,
+    id_concepto  INT           NOT NULL,
+    monto        DECIMAL(10,2) NOT NULL,
+    PRIMARY KEY (periodo, id_concepto),
+    CONSTRAINT fk_gasto_concepto FOREIGN KEY (id_concepto) REFERENCES concepto_cobro(id_concepto)
 );
 
 
@@ -267,14 +274,6 @@ SELECT id_unidad, '2026-11', '2026-11-01',
        END,
        CASE WHEN id_unidad IN (3, 4, 6, 7, 11, 15) THEN 'VENCIDA' ELSE 'PAGADA' END
 FROM unidad;
-
--- Ajuste idempotente de vencimientos para morosos y deudores
-UPDATE cuota SET fecha_vencimiento = '2026-10-31', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad IN (11, 15) AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-16', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 6 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-12', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 7 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-26', estado_cuota = 'VENCIDA' WHERE periodo = '2026-11' AND id_unidad = 3 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-22', estado_cuota = 'VENCIDA' WHERE periodo = '2026-11' AND id_unidad = 4 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-25', estado_cuota = 'VENCIDA' WHERE periodo = '2026-11' AND id_unidad IN (6, 7, 11, 15) AND estado_cuota <> 'PAGADA';
 
 -- Desglose por departamento:
 --   - Conceptos 1..6 (S/. 2,094.00) se dividen entre 20 dptos = S/. 104.70 redondeado a S/. 105.00

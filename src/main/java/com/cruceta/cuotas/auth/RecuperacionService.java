@@ -21,6 +21,7 @@ import java.util.Set;
 public class RecuperacionService {
 
     private static final Set<String> FORMATOS = Set.of("pdf", "jpg", "jpeg", "png");
+    private static final String MSG_GENERICO = "Solicitud recibida. Si el correo corresponde a una cuenta registrada, fue enviada al administrador para su verificacion y la cuenta quedara desactivada temporalmente.";
 
     private final JdbcTemplate jdbc;
     private final AuthService auth;
@@ -42,7 +43,7 @@ public class RecuperacionService {
         if (!aprobadas.isEmpty()) {
             return Map.of(
                     "estado", "APROBADA",
-                    "mensaje", "Su solicitud fue aprobada por el administrador. Ingrese y confirme su nueva contrasena.");
+                    "mensaje", "Su solicitud fue aprobada por el administrador. Ingrese su DNI y defina su nueva contrasena.");
         }
 
         List<Map<String, Object>> pendientes = jdbc.queryForList("""
@@ -63,7 +64,7 @@ public class RecuperacionService {
 
     /**
      * Registra la solicitud de recuperacion con el comprobante de pago de prueba
-     * y desactiva temporalmente la cuenta del usuario hasta que el administrador apruebe.
+     * y desactiva temporalmente la cuenta activa del usuario hasta que el administrador apruebe.
      */
     @Transactional
     public Map<String, Object> solicitar(String correo, MultipartFile archivo) {
@@ -91,24 +92,26 @@ public class RecuperacionService {
                 FROM usuario u JOIN rol r ON r.id_rol = u.id_rol
                 WHERE LOWER(u.correo) = LOWER(?)""", c);
 
-        // Respuesta generica si el correo no existe para no filtrar cuentas registradas
+        // Respuesta generica para no filtrar cuentas registradas ni su estado
         if (usuarios.isEmpty()) {
-            return Map.of(
-                    "estado", "PENDIENTE",
-                    "mensaje", "Solicitud recibida. Si el correo corresponde a una cuenta registrada, fue enviada al administrador para su verificacion y la cuenta quedara desactivada temporalmente.");
+            return Map.of("estado", "PENDIENTE", "mensaje", MSG_GENERICO);
         }
 
         Map<String, Object> u = usuarios.get(0);
+        if (!"ACTIVO".equals(String.valueOf(u.get("estado_cuenta")))) {
+            return Map.of("estado", "PENDIENTE", "mensaje", MSG_GENERICO);
+        }
+
         int idUsuario = ((Number) u.get("id_usuario")).intValue();
         String rol = String.valueOf(u.get("nombre_rol"));
 
-        // Evitar bloquear la unica cuenta administradora activa del sistema
+        // Evitar bloquear la unica cuenta administradora activa sin revelar que existe
         if ("ADMINISTRADOR".equalsIgnoreCase(rol)) {
             Integer adminsActivos = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM usuario u JOIN rol r ON r.id_rol = u.id_rol WHERE UPPER(r.nombre_rol) = 'ADMINISTRADOR' AND u.estado_cuenta = 'ACTIVO'",
                     Integer.class);
             if (adminsActivos != null && adminsActivos <= 1) {
-                throw ApiException.validacion("La cuenta administradora principal no puede desactivarse por este medio porque es la unica activa para aprobar solicitudes.");
+                return Map.of("estado", "PENDIENTE", "mensaje", MSG_GENERICO);
             }
         }
 
@@ -116,7 +119,7 @@ public class RecuperacionService {
                 "SELECT COUNT(*) FROM solicitud_recuperacion WHERE id_usuario = ? AND estado IN ('PENDIENTE', 'APROBADA')",
                 Integer.class, idUsuario);
         if (yaActiva != null && yaActiva > 0) {
-            throw ApiException.validacion("Ya existe una solicitud de recuperacion en curso para este correo.");
+            return Map.of("estado", "PENDIENTE", "mensaje", MSG_GENERICO);
         }
 
         String mime = mimeParaExtension(ext);
@@ -131,21 +134,17 @@ public class RecuperacionService {
         jdbc.update("UPDATE usuario SET estado_cuenta = 'INACTIVO' WHERE id_usuario = ?", idUsuario);
         auth.invalidarSesionesDeUsuario(idUsuario);
 
-        return Map.of(
-                "estado", "PENDIENTE",
-                "mensaje", "Solicitud enviada al administrador. Por seguridad, su cuenta ha sido desactivada temporalmente hasta que el administrador valide su comprobante y apruebe el cambio de contrasena.");
+        return Map.of("estado", "PENDIENTE", "mensaje", MSG_GENERICO);
     }
 
-    /** Completa el cambio de contrasena cuando el administrador ya aprobo la solicitud. */
+    /** Completa el cambio de contrasena verificando DNI cuando el administrador ya aprobo la solicitud. */
     @Transactional
-    public Map<String, Object> confirmarNuevaContrasena(String correo, String nueva, String confirmar) {
+    public Map<String, Object> confirmarNuevaContrasena(String correo, String dni, String nueva, String confirmar) {
         String c = validarCorreo(correo);
         if (nueva == null || nueva.isBlank() || confirmar == null || confirmar.isBlank()) {
             throw ApiException.validacion("Ingrese y confirme su nueva contrasena.");
         }
-        if (nueva.length() < AuthService.MIN_CONTRASENA) {
-            throw ApiException.validacion("La nueva contrasena debe tener al menos " + AuthService.MIN_CONTRASENA + " caracteres.");
-        }
+        AuthService.validarPolitica(nueva);
         if (!nueva.equals(confirmar)) {
             throw ApiException.validacion("Las contrasenas ingresadas no coinciden.");
         }
@@ -161,6 +160,12 @@ public class RecuperacionService {
 
         int idSolicitud = ((Number) aprobadas.get(0).get("id_solicitud")).intValue();
         int idUsuario = ((Number) aprobadas.get(0).get("id_usuario")).intValue();
+
+        String dniReal = jdbc.queryForObject("SELECT dni FROM usuario WHERE id_usuario = ?", String.class, idUsuario);
+        if (dni == null || dniReal == null || !dniReal.equals(dni.trim())) {
+            throw ApiException.validacion("Los datos ingresados no son correctos.");
+        }
+        auth.invalidarSesionesDeUsuario(idUsuario);
 
         jdbc.update("""
                 UPDATE usuario

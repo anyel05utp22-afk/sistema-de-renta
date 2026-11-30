@@ -137,14 +137,6 @@ SELECT id_unidad, '2026-11', '2026-11-01',
        CASE WHEN id_unidad IN (3, 4, 6, 7, 11, 15) THEN 'VENCIDA' ELSE 'PAGADA' END
 FROM unidad;
 
--- Ajuste idempotente de vencimientos para morosos y deudores
-UPDATE cuota SET fecha_vencimiento = '2026-10-31', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad IN (11, 15) AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-16', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 6 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-12', estado_cuota = 'VENCIDA' WHERE periodo = '2026-10' AND id_unidad = 7 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-26', estado_cuota = 'VENCIDA' WHERE periodo = '2026-11' AND id_unidad = 3 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-22', estado_cuota = 'VENCIDA' WHERE periodo = '2026-11' AND id_unidad = 4 AND estado_cuota <> 'PAGADA';
-UPDATE cuota SET fecha_vencimiento = '2026-11-25', estado_cuota = 'VENCIDA' WHERE periodo = '2026-11' AND id_unidad IN (6, 7, 11, 15) AND estado_cuota <> 'PAGADA';
-
 -- Desglose por departamento:
 --   - Conceptos 1..6 (S/. 2,094.00) se dividen entre 20 dptos = S/. 104.70 redondeado a S/. 105.00
 --   - Concepto 7 (Vigilancia S/. 150.00): S/. 10.00 fijo para 15 dptos; S/. 0.00 para 101, 301, 401, 402 y 502

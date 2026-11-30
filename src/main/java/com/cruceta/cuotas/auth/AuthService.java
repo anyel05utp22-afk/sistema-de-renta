@@ -20,6 +20,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -32,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthService {
 
     public static final int MIN_CONTRASENA = 8;
+    private static final Set<String> COMUNES = Set.of("12345678", "123456789", "11111111", "password", "qwerty123");
     private static final String MSG_CREDENCIALES = "Credenciales incorrectas. Verifique su correo y contrasena.";
     private static final Duration DURACION_MAXIMA_ABSOLUTA = Duration.ofHours(8);
 
@@ -70,6 +72,16 @@ public class AuthService {
         this.maxIntentosFallidos = maxIntentosFallidos;
         this.duracionBloqueo = duracionBloqueo;
         this.timeoutInactividad = timeoutInactividad;
+    }
+
+    /** Valida politica minima de fortaleza de contrasena (longitud, comunes, letras y numeros). */
+    public static void validarPolitica(String c) {
+        if (c == null || c.length() < MIN_CONTRASENA)
+            throw ApiException.validacion("La contrasena debe tener al menos " + MIN_CONTRASENA + " caracteres.");
+        if (COMUNES.contains(c.toLowerCase(Locale.ROOT)))
+            throw ApiException.validacion("Esa contrasena es demasiado comun.");
+        if (!c.matches(".*[A-Za-z].*") || !c.matches(".*\\d.*"))
+            throw ApiException.validacion("La contrasena debe incluir letras y numeros.");
     }
 
     /** Genera un hash BCrypt con sal aleatoria unica (factor de costo 10). */
@@ -132,14 +144,19 @@ public class AuthService {
     }
 
     public Map<String, Object> iniciarSesion(String correo, String contrasena) {
+        return iniciarSesion(correo, contrasena, "");
+    }
+
+    public Map<String, Object> iniciarSesion(String correo, String contrasena, String ip) {
         if (correo == null || correo.isBlank() || contrasena == null || contrasena.isBlank())
             throw ApiException.validacion("Ingrese su correo y contrasena.");
 
         String correoLimpio = correo.trim();
-        String correoKey = correoLimpio.toLowerCase(Locale.ROOT);
+        String ipLimpia = ip == null ? "" : ip.trim();
+        String correoKey = correoLimpio.toLowerCase(Locale.ROOT) + "|" + ipLimpia;
         Instant ahora = Instant.now();
 
-        // Verificar bloqueo en memoria (cubre tanto correos existentes como inexistentes)
+        // Verificar bloqueo en memoria por correo + IP (evita que un tercero bloquee al admin desde otra IP)
         if (estaBloqueadoEnMemoria(correoKey, ahora)) {
             BCRYPT.matches(contrasena, DUMMY_BCRYPT);
             throw ApiException.noAutorizado(MSG_CREDENCIALES);
@@ -163,25 +180,12 @@ public class AuthService {
         Map<String, Object> f = filas.get(0);
         int idUsuario = ((Number) f.get("id_usuario")).intValue();
 
-        // Verificar bloqueo persistido en BD
-        Instant bloqueadoBd = extraerInstante(f.get("bloqueado_hasta"));
-        if (bloqueadoBd != null && ahora.isBefore(bloqueadoBd)) {
-            BCRYPT.matches(contrasena, DUMMY_BCRYPT);
-            throw ApiException.noAutorizado(MSG_CREDENCIALES);
-        }
-
         String hashGuardado = (String) f.get("contrasena");
         if (!verificarContrasena(contrasena, hashGuardado)) {
             int intentosActuales = f.get("intentos_fallidos") == null ? 0 : ((Number) f.get("intentos_fallidos")).intValue();
-            if (bloqueadoBd != null && !ahora.isBefore(bloqueadoBd)) {
-                intentosActuales = 0; // el bloqueo previo ya vencio
-            }
             int nuevosIntentos = intentosActuales + 1;
-            Timestamp nuevoBloqueo = nuevosIntentos >= maxIntentosFallidos
-                    ? Timestamp.from(ahora.plus(duracionBloqueo))
-                    : null;
             jdbc.update("UPDATE usuario SET intentos_fallidos = ?, bloqueado_hasta = ? WHERE id_usuario = ?",
-                    nuevosIntentos, nuevoBloqueo, idUsuario);
+                    nuevosIntentos, null, idUsuario);
             registrarFalloEnMemoria(correoKey, ahora);
             throw ApiException.noAutorizado(MSG_CREDENCIALES);
         }
@@ -219,15 +223,23 @@ public class AuthService {
         if (t != null) sesiones.remove(t);
     }
 
-    /** Invalida todas las sesiones activas de un usuario (ej. al desactivarlo). */
+    /** Invalida todas las sesiones activas de un usuario (ej. al desactivarlo o cambiar rol). */
     public void invalidarSesionesDeUsuario(int idUsuario) {
         sesiones.entrySet().removeIf(e -> e.getValue().sesion.idUsuario() == idUsuario);
     }
 
-    /** Limpia el bloqueo en memoria de un correo (ej. tras completar recuperacion aprobada). */
+    /** Invalida todas las sesiones del usuario excepto la sesion actual. */
+    public void invalidarOtrasSesiones(int idUsuario, String authHeader) {
+        String actual = token(authHeader);
+        sesiones.entrySet().removeIf(e -> e.getValue().sesion.idUsuario() == idUsuario
+                && !e.getKey().equals(actual));
+    }
+
+    /** Limpia el bloqueo en memoria de un correo en todas las IPs (ej. tras completar recuperacion aprobada). */
     public void limpiarIntentosCorreo(String correo) {
         if (correo != null) {
-            intentosPorCorreo.remove(correo.trim().toLowerCase(Locale.ROOT));
+            String prefijo = correo.trim().toLowerCase(Locale.ROOT) + "|";
+            intentosPorCorreo.keySet().removeIf(k -> k.startsWith(prefijo));
         }
     }
 
@@ -284,15 +296,14 @@ public class AuthService {
         if (!verificarContrasena(actual, guardada)) {
             throw ApiException.validacion("La contrasena actual no es correcta.");
         }
-        if (nueva.length() < MIN_CONTRASENA) {
-            throw ApiException.validacion("La nueva contrasena debe tener al menos " + MIN_CONTRASENA + " caracteres.");
-        }
+        validarPolitica(nueva);
         if (nueva.equals(actual)) {
             throw ApiException.validacion("La nueva contrasena debe ser distinta a la contrasena temporal.");
         }
 
         jdbc.update("UPDATE usuario SET contrasena = ?, debe_cambiar_contrasena = 0 WHERE id_usuario = ?",
                 hash(nueva), s.idUsuario());
+        invalidarOtrasSesiones(s.idUsuario(), authHeader);
 
         Sesion actualizada = new Sesion(s.idUsuario(), s.nombreCompleto(), s.correo(), s.rol(),
                 s.idUnidad(), s.unidad(), false);

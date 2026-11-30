@@ -2516,6 +2516,7 @@ function Login({ alEntrar }) {
     const [recuperar, setRecuperar] = useState(false);
     const [pasoRec, setPasoRec] = useState("CORREO"); // CORREO | SOLICITAR | PENDIENTE | APROBADA
     const [archivoPrueba, setArchivoPrueba] = useState(null);
+    const [dniRec, setDniRec] = useState("");
     const [nuevaPass, setNuevaPass] = useState("");
     const [confirmarPass, setConfirmarPass] = useState("");
     const [cargando, setCargando] = useState(false);
@@ -2525,6 +2526,7 @@ function Login({ alEntrar }) {
         setRecuperar(abrir);
         setPasoRec("CORREO");
         setArchivoPrueba(null);
+        setDniRec("");
         setNuevaPass("");
         setConfirmarPass("");
         setRes(null);
@@ -2598,6 +2600,10 @@ function Login({ alEntrar }) {
     const actualizarContrasenaRecuperada = async (e) => {
         e.preventDefault();
         setRes(null);
+        if (!/^\d{8}$/.test(dniRec.trim())) {
+            setRes({ ok: false, mensaje: "Ingrese su DNI registrado (8 dígitos)." });
+            return;
+        }
         if (nuevaPass.length < 8) {
             setRes({ ok: false, mensaje: "La nueva contraseña debe tener al menos 8 caracteres." });
             return;
@@ -2610,12 +2616,14 @@ function Login({ alEntrar }) {
         try {
             const r = await API.post("/api/auth/recuperar/confirmar", {
                 correo: correo.trim(),
+                dni: dniRec.trim(),
                 contrasena_nueva: nuevaPass,
                 confirmar_contrasena: confirmarPass,
             });
             setRecuperar(false);
             setPasoRec("CORREO");
             setContrasena("");
+            setDniRec("");
             setNuevaPass("");
             setConfirmarPass("");
             setRes({ ok: true, titulo: "¡Contraseña actualizada!", mensaje: r.mensaje });
@@ -2693,7 +2701,13 @@ function Login({ alEntrar }) {
                                     <input type="email" value={correo} disabled />
                                 </Campo>
                                 <div style={{ marginTop: 12 }}>
-                                    <Campo label="Nueva contraseña:" ayuda="Mínimo 8 caracteres.">
+                                    <Campo label="DNI registrado:" ayuda="Ingrese los 8 dígitos de su DNI para confirmar su identidad.">
+                                        <input type="text" maxLength="8" value={dniRec}
+                                            onChange={(e) => setDniRec(e.target.value)} placeholder="Ej. 41000504" required />
+                                    </Campo>
+                                </div>
+                                <div style={{ marginTop: 12 }}>
+                                    <Campo label="Nueva contraseña:" ayuda="Mínimo 8 caracteres, combinando letras y números.">
                                         <InputContrasena minLength="8" value={nuevaPass}
                                             onChange={(e) => setNuevaPass(e.target.value)} placeholder="Nueva contraseña" required />
                                     </Campo>

@@ -1,6 +1,8 @@
 package com.cruceta.cuotas.auth;
 
 import com.cruceta.cuotas.comun.Datos;
+import com.cruceta.cuotas.comun.LimitadorPeticiones;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -8,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -17,16 +20,20 @@ public class AuthController {
 
     private final AuthService auth;
     private final RecuperacionService recuperacion;
+    private final LimitadorPeticiones limitador;
 
-    public AuthController(AuthService auth, RecuperacionService recuperacion) {
+    public AuthController(AuthService auth, RecuperacionService recuperacion, LimitadorPeticiones limitador) {
         this.auth = auth;
         this.recuperacion = recuperacion;
+        this.limitador = limitador;
     }
 
     /** RF-003 Iniciar sesion */
     @PostMapping("/auth/login")
-    public Map<String, Object> login(@RequestBody Map<String, Object> body) {
-        return auth.iniciarSesion(Datos.texto(body, "correo"), Datos.texto(body, "contrasena"));
+    public Map<String, Object> login(@RequestBody Map<String, Object> body, HttpServletRequest req) {
+        String ip = req.getRemoteAddr();
+        limitador.exigir("login:" + ip, 30, Duration.ofMinutes(15));
+        return auth.iniciarSesion(Datos.texto(body, "correo"), Datos.texto(body, "contrasena"), ip);
     }
 
     /** RF-004 Cerrar sesion */
@@ -53,20 +60,25 @@ public class AuthController {
     // ===================== RF-005 Recuperacion de contrasena =====================
 
     @PostMapping("/auth/recuperar/estado")
-    public Map<String, Object> estadoRecuperacion(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> estadoRecuperacion(@RequestBody Map<String, Object> body, HttpServletRequest req) {
+        limitador.exigir("rec:" + req.getRemoteAddr(), 10, Duration.ofMinutes(15));
         return recuperacion.consultarEstado(Datos.texto(body, "correo"));
     }
 
     @PostMapping(value = "/auth/recuperar/solicitar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> solicitarRecuperacion(@RequestParam(value = "correo", required = false) String correo,
-                                                     @RequestParam(value = "archivo", required = false) MultipartFile archivo) {
+                                                     @RequestParam(value = "archivo", required = false) MultipartFile archivo,
+                                                     HttpServletRequest req) {
+        limitador.exigir("rec:" + req.getRemoteAddr(), 10, Duration.ofMinutes(15));
         return recuperacion.solicitar(correo, archivo);
     }
 
     @PostMapping("/auth/recuperar/confirmar")
-    public Map<String, Object> confirmarRecuperacion(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> confirmarRecuperacion(@RequestBody Map<String, Object> body, HttpServletRequest req) {
+        limitador.exigir("rec:" + req.getRemoteAddr(), 10, Duration.ofMinutes(15));
         return recuperacion.confirmarNuevaContrasena(
                 Datos.texto(body, "correo"),
+                Datos.texto(body, "dni"),
                 Datos.texto(body, "contrasena_nueva"),
                 Datos.texto(body, "confirmar_contrasena"));
     }

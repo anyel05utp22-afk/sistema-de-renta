@@ -110,16 +110,17 @@ public class FinanzasController {
                 FROM pago p JOIN cuota c ON c.id_cuota = p.id_cuota
                 WHERE c.periodo = ? AND p.estado_pago = 'VALIDADO'""", BigDecimal.class, per);
 
-        // Gastos presupuestados por concepto en ese periodo
+        // Gastos reales registrados en gasto_mensual (con respaldo en detalle_cuota del periodo para datos historicos)
         List<Map<String, Object>> gastosConcepto = jdbc.queryForList("""
                 SELECT k.id_concepto, k.nombre_concepto, k.tipo_concepto,
-                       COALESCE(SUM(d.monto_concepto), 0) AS total_presupuestado,
+                       COALESCE(
+                           (SELECT gm.monto FROM gasto_mensual gm WHERE gm.id_concepto = k.id_concepto AND gm.periodo = ?),
+                           (SELECT SUM(d.monto_concepto) FROM detalle_cuota d JOIN cuota c ON c.id_cuota = d.id_cuota WHERE d.id_concepto = k.id_concepto AND c.periodo = ?),
+                           0
+                       ) AS total_presupuestado,
                        k.monto_base AS gasto_referencial
                 FROM concepto_cobro k
-                LEFT JOIN detalle_cuota d ON d.id_concepto = k.id_concepto
-                LEFT JOIN cuota c ON c.id_cuota = d.id_cuota AND c.periodo = ?
-                GROUP BY k.id_concepto, k.nombre_concepto, k.tipo_concepto, k.monto_base
-                ORDER BY k.id_concepto""", per);
+                ORDER BY k.id_concepto""", per, per);
 
         BigDecimal totalGastos = BigDecimal.ZERO;
         for (Map<String, Object> g : gastosConcepto) {
@@ -132,9 +133,12 @@ public class FinanzasController {
                 SELECT c.periodo,
                        COUNT(DISTINCT c.id_unidad) AS unidades,
                        COALESCE(SUM(p.monto_pagado), 0) AS ingresos_recaudados,
-                       (SELECT COALESCE(SUM(d2.monto_concepto), 0) FROM detalle_cuota d2 JOIN cuota c2 ON c2.id_cuota = d2.id_cuota WHERE c2.periodo = c.periodo) AS gastos_periodo,
-                       'APROBADA POR ASAMBLEA' AS estado_rendicion,
-                       'La Directiva' AS responsable
+                       COALESCE(
+                           (SELECT SUM(gm2.monto) FROM gasto_mensual gm2 WHERE gm2.periodo = c.periodo),
+                           (SELECT COALESCE(SUM(d2.monto_concepto), 0) FROM detalle_cuota d2 JOIN cuota c2 ON c2.id_cuota = d2.id_cuota WHERE c2.periodo = c.periodo)
+                       ) AS gastos_periodo,
+                       'PENDIENTE DE APROBACION' AS estado_rendicion,
+                       '-' AS responsable
                 FROM cuota c
                 LEFT JOIN pago p ON p.id_cuota = c.id_cuota AND p.estado_pago = 'VALIDADO'
                 GROUP BY c.periodo

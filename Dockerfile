@@ -12,4 +12,6 @@ COPY --from=build /app/target/*.jar app.jar
 COPY uploads uploads
 EXPOSE 8082
 ENV PORT=8082
+RUN useradd -r -u 1001 app && chown -R app /app
+USER app
 ENTRYPOINT ["sh", "-c", "java -Xmx350m -Dserver.port=${PORT} -jar app.jar"]

@@ -32,7 +32,10 @@ public final class Datos {
     public static BigDecimal monto(Object v, String etiqueta) {
         if (v == null || v.toString().isBlank()) throw ApiException.validacion("Falta el monto de: " + etiqueta + ".");
         try {
-            return new BigDecimal(v.toString().trim()).setScale(2, java.math.RoundingMode.HALF_UP);
+            BigDecimal m = new BigDecimal(v.toString().trim()).setScale(2, java.math.RoundingMode.HALF_UP);
+            if (m.abs().compareTo(new BigDecimal("99999999.99")) > 0)
+                throw ApiException.validacion("Monto fuera de rango.");
+            return m;
         } catch (NumberFormatException e) {
             throw ApiException.validacion("El monto de " + etiqueta + " no es un numero valido.");
         }

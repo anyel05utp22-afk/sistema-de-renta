@@ -49,6 +49,14 @@ public class DatabaseSecurityMigrator {
                         resuelto_por      INT          NULL,
                         CONSTRAINT fk_sol_rec_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
                     )""");
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS gasto_mensual (
+                        periodo      VARCHAR(7)    NOT NULL,
+                        id_concepto  INT           NOT NULL,
+                        monto        DECIMAL(10,2) NOT NULL,
+                        PRIMARY KEY (periodo, id_concepto),
+                        CONSTRAINT fk_gasto_concepto FOREIGN KEY (id_concepto) REFERENCES concepto_cobro(id_concepto)
+                    )""");
         } catch (Exception e) {
             log.warn("No se pudo verificar/migrar el esquema de seguridad automaticamente: {}", e.getMessage());
         }

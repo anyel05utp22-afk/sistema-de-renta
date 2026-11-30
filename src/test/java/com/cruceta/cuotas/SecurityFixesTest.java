@@ -4,19 +4,30 @@ import com.cruceta.cuotas.auth.AuthService;
 import com.cruceta.cuotas.auth.RecuperacionService;
 import com.cruceta.cuotas.auth.Sesion;
 import com.cruceta.cuotas.comun.ApiException;
+import com.cruceta.cuotas.comun.CabecerasSeguridadFilter;
+import com.cruceta.cuotas.comun.Datos;
+import com.cruceta.cuotas.comun.GlobalExceptionHandler;
+import com.cruceta.cuotas.comun.LimitadorPeticiones;
+import com.cruceta.cuotas.cuota.CuotaService;
 import com.cruceta.cuotas.pago.PagoController;
 import com.cruceta.cuotas.pago.PagoService;
 import com.cruceta.cuotas.unidad.UnidadController;
 import com.cruceta.cuotas.usuario.UsuarioController;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -106,15 +117,34 @@ class SecurityFixesTest {
         for (int i = 0; i < 5; i++) {
             final int intento = i;
             ApiException ex = assertThrows(ApiException.class,
-                    () -> auth.iniciarSesion("admin@cruceta.com", "incorrecta" + intento));
+                    () -> auth.iniciarSesion("admin@cruceta.com", "incorrecta" + intento, "10.0.0.1"));
             assertEquals(msgInexistente, ex.getMessage(), "El mensaje debe ser siempre generico");
         }
 
-        // Al 6to intento, incluso con la contrasena correcta, debe seguir bloqueado con el mismo mensaje
+        // Al 6to intento desde la misma IP, incluso con la contrasena correcta, debe seguir bloqueado
         ApiException bloqueado = assertThrows(ApiException.class,
-                () -> auth.iniciarSesion("admin@cruceta.com", "Correcta!2026"));
+                () -> auth.iniciarSesion("admin@cruceta.com", "Correcta!2026", "10.0.0.1"));
         assertEquals(HttpStatus.UNAUTHORIZED, bloqueado.getStatus());
         assertEquals(msgInexistente, bloqueado.getMessage());
+
+        // Desde otra IP legitima, el admin no queda bloqueado por un atacante externo
+        Map<String, Object> okOtraIp = auth.iniciarSesion("admin@cruceta.com", "Correcta!2026", "10.0.0.2");
+        assertNotNull(okOtraIp.get("token"));
+    }
+
+    @Test
+    void p3_limitadorPeticionesBloqueaAlSuperarMaximoYPoliticaContrasenas() {
+        LimitadorPeticiones lim = new LimitadorPeticiones();
+        lim.exigir("ip1", 2, Duration.ofMinutes(15));
+        lim.exigir("ip1", 2, Duration.ofMinutes(15));
+        ApiException ex = assertThrows(ApiException.class, () -> lim.exigir("ip1", 2, Duration.ofMinutes(15)));
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatus());
+
+        assertThrows(ApiException.class, () -> AuthService.validarPolitica("12345678"));
+        assertThrows(ApiException.class, () -> AuthService.validarPolitica("password"));
+        assertThrows(ApiException.class, () -> AuthService.validarPolitica("sololetras"));
+        assertThrows(ApiException.class, () -> AuthService.validarPolitica("98765432"));
+        assertDoesNotThrow(() -> AuthService.validarPolitica("Segura2026"));
     }
 
     @Test
@@ -310,16 +340,140 @@ class SecurityFixesTest {
         Map<String, Object> aprob = rec.aprobar(10, 1);
         assertTrue(aprob.get("mensaje").toString().contains("aprobada"));
 
-        // 4. Confirmacion de nueva contrasena: exige coincidencia y >= 8 caracteres, guarda BCrypt y reactiva cuenta
+        // 4. Confirmacion de nueva contrasena: exige DNI correcto, coincidencia y politica fuerte
         when(jdbc.queryForList(contains("estado = 'APROBADA'"), eq("luis.torres@email.com")))
                 .thenReturn(List.of(Map.of("id_solicitud", 10, "id_usuario", 2)));
-        assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "ClaveNueva!1", "OtraClave!2"));
-        assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "corta1", "corta1"));
+        when(jdbc.queryForObject("SELECT dni FROM usuario WHERE id_usuario = ?", String.class, 2))
+                .thenReturn("41000101");
 
-        Map<String, Object> fin = rec.confirmarNuevaContrasena("luis.torres@email.com", "NuevaSegura#2026", "NuevaSegura#2026");
+        assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "ClaveNueva!1", "OtraClave!2"));
+        assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "corta1", "corta1"));
+        assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "12345678", "12345678"));
+        assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "99999999", "NuevaSegura#2026", "NuevaSegura#2026"));
+
+        Map<String, Object> fin = rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "NuevaSegura#2026", "NuevaSegura#2026");
         assertTrue(fin.get("mensaje").toString().contains("actualizada"));
         verify(jdbc).update(contains("SET contrasena = ?, estado_cuenta = 'ACTIVO'"),
                 argThat((Object h) -> h instanceof String s && s.startsWith("$2a$")), eq(2));
         verify(jdbc).update(contains("SET estado = 'COMPLETADA'"), eq(10));
+    }
+
+    @Test
+    void p5_p6_calculoRechazaDuplicadosYAjustaCuotaDeUnSoloConceptoYRegistraGastoMensual() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject("SELECT COUNT(*) FROM unidad WHERE estado = 'ACTIVA'", Integer.class)).thenReturn(20);
+        when(jdbc.queryForObject(contains("numero_unidad IN"), eq(Integer.class), any(Object[].class))).thenReturn(5);
+        when(jdbc.queryForObject("SELECT nombre_concepto FROM concepto_cobro WHERE id_concepto = ?", String.class, 1))
+                .thenReturn("Pago recibo de agua");
+
+        CuotaService svc = new CuotaService(jdbc);
+
+        // Concepto repetido debe fallar
+        List<Map<String, Object>> duplicados = List.of(
+                Map.of("id_concepto", 1, "monto", "100"),
+                Map.of("id_concepto", 1, "monto", "200")
+        );
+        assertThrows(ApiException.class, () -> svc.calcular(duplicados));
+
+        // Generacion con UN solo concepto (1660.10 / 20 = 83.01 -> redondeo techo = 84.00 -> ajuste +0.99 en idx 0)
+        when(jdbc.queryForList("SELECT id_unidad, numero_unidad FROM unidad WHERE estado = 'ACTIVA'"))
+                .thenReturn(List.of(Map.of("id_unidad", 1, "numero_unidad", "101")));
+        when(jdbc.queryForObject("SELECT COUNT(*) FROM cuota WHERE id_unidad = ? AND periodo = ?", Integer.class, 1, "2026-12"))
+                .thenReturn(0);
+        when(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class)).thenReturn(500);
+
+        Map<String, Object> res = svc.generar("2026-12", "2026-12-30",
+                List.of(Map.of("id_concepto", 1, "monto", "1660.10")));
+        assertEquals(1, res.get("generadas"));
+        // El detalle insertado debe llevar el monto redondeado completo (84.00)
+        verify(jdbc).update("INSERT INTO detalle_cuota (id_cuota, id_concepto, monto_concepto) VALUES (?,?,?)",
+                500, 1, new BigDecimal("84.00"));
+        // Y el gasto real del edificio se guarda en gasto_mensual
+        verify(jdbc).update(contains("INSERT INTO gasto_mensual"), eq("2026-12"), eq(1), eq(new BigDecimal("1660.10")));
+    }
+
+    @Test
+    void p9_cabecerasSeguridadYStrictTransportSoloEnHttps() throws Exception {
+        CabecerasSeguridadFilter filtro = new CabecerasSeguridadFilter();
+
+        MockHttpServletRequest reqHttp = new MockHttpServletRequest("GET", "/");
+        reqHttp.setSecure(false);
+        MockHttpServletResponse resHttp = new MockHttpServletResponse();
+        filtro.doFilter(reqHttp, resHttp, new MockFilterChain());
+
+        assertEquals("DENY", resHttp.getHeader("X-Frame-Options"));
+        assertEquals("nosniff", resHttp.getHeader("X-Content-Type-Options"));
+        assertEquals("no-referrer", resHttp.getHeader("Referrer-Policy"));
+        String csp = resHttp.getHeader("Content-Security-Policy");
+        assertNotNull(csp);
+        assertTrue(csp.contains("frame-ancestors 'none'"));
+        assertTrue(csp.contains("frame-src 'self' blob:"));
+        assertNull(resHttp.getHeader("Strict-Transport-Security"));
+
+        MockHttpServletRequest reqHttps = new MockHttpServletRequest("GET", "/");
+        reqHttps.setSecure(true);
+        MockHttpServletResponse resHttps = new MockHttpServletResponse();
+        filtro.doFilter(reqHttps, resHttps, new MockFilterChain());
+        assertEquals("max-age=31536000", resHttps.getHeader("Strict-Transport-Security"));
+    }
+
+    @Test
+    void p10_p2_validacionesEstadoRolMontoY404() {
+        // Monto fuera de rango
+        assertThrows(ApiException.class, () -> Datos.monto("999999999.99", "Gasto"));
+        assertThrows(ApiException.class, () -> Datos.monto("-100000000.00", "Gasto"));
+        assertEquals(new BigDecimal("150.50"), Datos.monto("150.5", "Gasto"));
+
+        // 404 para EmptyResultDataAccessException
+        GlobalExceptionHandler geh = new GlobalExceptionHandler();
+        var r404 = geh.noExiste(new EmptyResultDataAccessException(1));
+        assertEquals(HttpStatus.NOT_FOUND, r404.getStatusCode());
+
+        // Validacion de estado y rol + invalidacion de sesiones al cambiar rol
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AuthService auth = mock(AuthService.class);
+        when(auth.requerirAdmin(any())).thenReturn(new Sesion(1, "Admin", "admin@cruceta.com", "ADMINISTRADOR", null, null, false));
+
+        UsuarioController ctrl = new UsuarioController(jdbc, auth);
+        assertThrows(ApiException.class, () -> ctrl.cambiarEstado("Bearer a", 2, Map.of("estado_cuenta", "BORRADO")));
+
+        when(jdbc.queryForObject("SELECT COUNT(*) FROM rol WHERE id_rol = ?", Integer.class, 99)).thenReturn(0);
+        assertThrows(ApiException.class, () -> ctrl.asignarRol("Bearer a", 2, Map.of("id_rol", 99)));
+
+        when(jdbc.queryForObject("SELECT COUNT(*) FROM rol WHERE id_rol = ?", Integer.class, 1)).thenReturn(1);
+        when(jdbc.update("UPDATE usuario SET id_rol = ? WHERE id_usuario = ?", 1, 2)).thenReturn(1);
+        ctrl.asignarRol("Bearer a", 2, Map.of("id_rol", 1));
+        verify(auth).invalidarSesionesDeUsuario(2);
+    }
+
+    @Test
+    void p11_registrarPagoBloqueaCuotaConForUpdateAntesDeLeerSaldo() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CuotaService cuotas = mock(CuotaService.class);
+        PagoService pagos = new PagoService(jdbc, cuotas, "./uploads");
+        Sesion admin = new Sesion(1, "Admin", "admin@cruceta.com", "ADMINISTRADOR", null, null, false);
+
+        Map<String, Object> cuota = new HashMap<>();
+        cuota.put("id_cuota", 42);
+        cuota.put("id_unidad", 3);
+        cuota.put("estado_cuota", "PENDIENTE");
+        cuota.put("saldo", new BigDecimal("115.00"));
+        cuota.put("monto_en_revision", BigDecimal.ZERO);
+
+        when(jdbc.queryForList("SELECT id_cuota FROM cuota WHERE id_cuota = ? FOR UPDATE", 42))
+                .thenReturn(List.of(Map.of("id_cuota", 42)));
+        when(cuotas.obtener(admin, 42)).thenReturn(cuota);
+        when(jdbc.queryForList(contains("FROM usuario WHERE id_unidad"), eq(Integer.class), eq(3)))
+                .thenReturn(List.of(4));
+        when(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class)).thenReturn(77);
+        when(jdbc.queryForObject("SELECT numero_recibo FROM recibo WHERE id_pago = ?", String.class, 77))
+                .thenReturn("004077");
+
+        Map<String, Object> res = pagos.registrar(admin, 42, "115.00", "EFECTIVO", "", "2026-11-20", null);
+        assertEquals("VALIDADO", res.get("estado_pago"));
+
+        InOrder orden = inOrder(jdbc, cuotas);
+        orden.verify(jdbc).queryForList("SELECT id_cuota FROM cuota WHERE id_cuota = ? FOR UPDATE", 42);
+        orden.verify(cuotas).obtener(admin, 42);
     }
 }
