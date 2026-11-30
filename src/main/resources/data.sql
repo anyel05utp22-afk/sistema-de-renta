@@ -179,7 +179,8 @@ SELECT 100 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-08-25',
        CASE MOD(c.id_unidad, 2) WHEN 0 THEN CONCAT('YAPE-8', LPAD(c.id_unidad, 4, '0')) ELSE CONCAT('0040', LPAD(c.id_unidad, 2, '0')) END,
        'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-08';
+WHERE c.periodo = '2026-08'
+  AND NOT EXISTS (SELECT 1 FROM pago p WHERE p.id_cuota = c.id_cuota AND p.estado_pago = 'VALIDADO');
 
 -- Septiembre: pagaron 18 departamentos; 2 morosos (> 30 dias): Dpto. 303 (11) y Dpto. 403 (15)
 INSERT IGNORE INTO pago (id_pago, id_cuota, id_usuario, fecha_pago, monto_pagado, metodo_pago, nro_operacion, estado_pago)
@@ -189,7 +190,8 @@ SELECT 200 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-09-25',
        CASE MOD(c.id_unidad, 2) WHEN 0 THEN CONCAT('YAPE-9', LPAD(c.id_unidad, 4, '0')) ELSE CONCAT('0041', LPAD(c.id_unidad, 2, '0')) END,
        'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-09' AND c.id_unidad NOT IN (11, 15);
+WHERE c.periodo = '2026-09' AND c.id_unidad NOT IN (11, 15)
+  AND NOT EXISTS (SELECT 1 FROM pago p WHERE p.id_cuota = c.id_cuota AND p.estado_pago = 'VALIDADO');
 
 -- Octubre: pagaron 16 departamentos; deben 2 morosos (11, 15) y 2 deudores (6, 7)
 INSERT IGNORE INTO pago (id_pago, id_cuota, id_usuario, fecha_pago, monto_pagado, metodo_pago, nro_operacion, estado_pago)
@@ -201,7 +203,8 @@ SELECT 300 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-10-25',
             ELSE CONCAT('0041', LPAD(30 + c.id_unidad, 2, '0')) END,
        'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-10' AND c.id_unidad NOT IN (6, 7, 11, 15);
+WHERE c.periodo = '2026-10' AND c.id_unidad NOT IN (6, 7, 11, 15)
+  AND NOT EXISTS (SELECT 1 FROM pago p WHERE p.id_cuota = c.id_cuota AND p.estado_pago = 'VALIDADO');
 
 -- Noviembre: pagaron 14 departamentos; deben los 2 morosos (11, 15) y los 4 deudores (3, 4, 6, 7)
 INSERT IGNORE INTO pago (id_pago, id_cuota, id_usuario, fecha_pago, monto_pagado, metodo_pago, nro_operacion, estado_pago)
@@ -211,7 +214,8 @@ SELECT 400 + c.id_unidad, c.id_cuota, u.id_usuario, '2026-11-25',
        CASE MOD(c.id_unidad, 2) WHEN 0 THEN CONCAT('YAPE-11', LPAD(c.id_unidad, 3, '0')) ELSE CONCAT('0042', LPAD(c.id_unidad, 2, '0')) END,
        'VALIDADO'
 FROM cuota c JOIN usuario u ON u.id_unidad = c.id_unidad AND u.id_rol = 2
-WHERE c.periodo = '2026-11' AND c.id_unidad NOT IN (3, 4, 6, 7, 11, 15);
+WHERE c.periodo = '2026-11' AND c.id_unidad NOT IN (3, 4, 6, 7, 11, 15)
+  AND NOT EXISTS (SELECT 1 FROM pago p WHERE p.id_cuota = c.id_cuota AND p.estado_pago = 'VALIDADO');
 
 -- Comprobantes (apuntan a la boleta individual de pago de cada propietario)
 INSERT IGNORE INTO comprobante (id_comprobante, id_pago, archivo, fecha_carga, estado_validacion, observacion)
