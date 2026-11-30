@@ -340,16 +340,21 @@ class SecurityFixesTest {
         Map<String, Object> aprob = rec.aprobar(10, 1);
         assertTrue(aprob.get("mensaje").toString().contains("aprobada"));
 
-        // 4. Confirmacion de nueva contrasena: exige DNI correcto, coincidencia y politica fuerte
+        // 4. Confirmacion de nueva contrasena: exige DNI correcto, coincidencia, politica fuerte y clave distinta a la anterior
         when(jdbc.queryForList(contains("estado = 'APROBADA'"), eq("luis.torres@email.com")))
                 .thenReturn(List.of(Map.of("id_solicitud", 10, "id_usuario", 2)));
         when(jdbc.queryForObject("SELECT dni FROM usuario WHERE id_usuario = ?", String.class, 2))
                 .thenReturn("41000101");
+        when(jdbc.queryForObject("SELECT contrasena FROM usuario WHERE id_usuario = ?", String.class, 2))
+                .thenReturn(AuthService.hash("ClaveAnterior#2025"));
 
         assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "ClaveNueva!1", "OtraClave!2"));
         assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "corta1", "corta1"));
         assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "12345678", "12345678"));
         assertThrows(ApiException.class, () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "99999999", "NuevaSegura#2026", "NuevaSegura#2026"));
+        ApiException misma = assertThrows(ApiException.class,
+                () -> rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "ClaveAnterior#2025", "ClaveAnterior#2025"));
+        assertTrue(misma.getMessage().toLowerCase().contains("diferente"));
 
         Map<String, Object> fin = rec.confirmarNuevaContrasena("luis.torres@email.com", "41000101", "NuevaSegura#2026", "NuevaSegura#2026");
         assertTrue(fin.get("mensaje").toString().contains("actualizada"));

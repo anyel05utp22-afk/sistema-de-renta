@@ -165,6 +165,10 @@ public class RecuperacionService {
         if (dni == null || dniReal == null || !dniReal.equals(dni.trim())) {
             throw ApiException.validacion("Los datos ingresados no son correctos.");
         }
+        String hashActual = jdbc.queryForObject("SELECT contrasena FROM usuario WHERE id_usuario = ?", String.class, idUsuario);
+        if (hashActual != null && AuthService.verificarContrasena(nueva, hashActual)) {
+            throw ApiException.validacion("La nueva contrasena debe ser diferente a la anterior.");
+        }
         auth.invalidarSesionesDeUsuario(idUsuario);
 
         jdbc.update("""

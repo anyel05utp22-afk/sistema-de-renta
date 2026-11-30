@@ -2905,7 +2905,7 @@ function Login({ alEntrar }) {
                                         </Campo>
                                     </div>
                                     <div style={{ marginTop: 14 }}>
-                                        <Campo label="Nueva contraseña" requerido ayuda="Mínimo 8 caracteres, combinando letras y números">
+                                        <Campo label="Nueva contraseña" requerido ayuda="Mínimo 8 caracteres, combinando letras y números, y diferente a la anterior">
                                             <InputContrasena minLength="8" value={nuevaPass}
                                                 onChange={(e) => setNuevaPass(e.target.value)} placeholder="Nueva contraseña" required />
                                         </Campo>
