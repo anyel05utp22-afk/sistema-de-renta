@@ -518,7 +518,7 @@ public class CuotaService {
                     ORDER BY n.leida ASC, n.fecha_envio DESC, n.id_notificacion DESC
                     LIMIT 50""", s.idUnidad());
             long noLeidas = lista.stream()
-                    .filter(n -> n.get("leida") == null || ((Number) n.get("leida")).intValue() == 0)
+                    .filter(n -> !esLeida(n.get("leida")))
                     .count();
             return Map.of("no_leidas", noLeidas, "notificaciones", lista);
         }
@@ -533,6 +533,13 @@ public class CuotaService {
                 ORDER BY n.fecha_envio DESC, n.id_notificacion DESC
                 LIMIT 50""");
         return Map.of("no_leidas", 0, "notificaciones", lista);
+    }
+
+    private static boolean esLeida(Object val) {
+        if (val == null) return false;
+        if (val instanceof Boolean b) return b;
+        if (val instanceof Number n) return n.intValue() != 0;
+        return "true".equalsIgnoreCase(val.toString()) || "1".equals(val.toString());
     }
 
     @Transactional

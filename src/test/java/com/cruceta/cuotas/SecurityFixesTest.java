@@ -572,7 +572,9 @@ class SecurityFixesTest {
         Sesion prop = new Sesion(12, "Patricia Nunez", "patricia.nunez@email.com", "PROPIETARIO", 11, "Piso 3 - Dpto. 303", false);
         when(jdbc.queryForList(contains("FROM notificacion n"), eq(11))).thenReturn(List.of(
                 Map.of("id_notificacion", 1, "id_unidad", 11, "id_cuota", 55, "tipo", "ALERTA_MOROSIDAD",
-                        "titulo", "Alerta de morosidad — 2026-09", "mensaje", "Debe S/ 115.00", "leida", 0, "fecha_envio", "2026-12-02 10:50")
+                        "titulo", "Alerta de morosidad — 2026-09", "mensaje", "Debe S/ 115.00", "leida", Boolean.FALSE, "fecha_envio", "2026-12-02 10:50"),
+                Map.of("id_notificacion", 2, "id_unidad", 11, "id_cuota", 56, "tipo", "RECORDATORIO",
+                        "titulo", "Recordatorio — 2026-08", "mensaje", "Pagado", "leida", Boolean.TRUE, "fecha_envio", "2026-11-01 10:00")
         ));
         Map<String, Object> band = svc.listarNotificaciones(prop);
         assertEquals(1L, band.get("no_leidas"));
