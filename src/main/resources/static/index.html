@@ -133,7 +133,6 @@ function rolTexto(rol) {
     const map = {
         ADMINISTRADOR: "Administrador",
         PROPIETARIO: "Propietario",
-        RESIDENTE: "Residente",
         JUNTA: "Junta directiva",
         "JUNTA DIRECTIVA": "Junta directiva",
     };
@@ -1719,7 +1718,7 @@ function Usuarios() {
     return (
         <>
             <div className="card">
-                <h2>Registrar propietario o residente</h2>
+                <h2>Registrar propietario o administrador</h2>
                 <Resultado res={res} />
                 <form onSubmit={registrar} autoComplete="off">
                     <div className="grid">

@@ -43,7 +43,7 @@ public class UsuarioController {
     @GetMapping("/roles")
     public List<Map<String, Object>> roles(@RequestHeader(value = "Authorization", required = false) String a) {
         auth.requerir(a);
-        return jdbc.queryForList("SELECT id_rol, nombre_rol FROM rol ORDER BY id_rol");
+        return jdbc.queryForList("SELECT id_rol, nombre_rol FROM rol WHERE UPPER(nombre_rol) IN ('ADMINISTRADOR', 'PROPIETARIO') ORDER BY id_rol");
     }
 
     /** Consultar usuarios con filtros por busqueda, rol y estado */
@@ -91,7 +91,7 @@ public class UsuarioController {
         validarFormato(dni, correo, telefono);
         if (idRol == null) throw ApiException.validacion("Seleccione el tipo de usuario (rol).");
         if (idRol != 1 && idUnidad == null)
-            throw ApiException.validacion("Seleccione el departamento (unidad) del propietario o residente.");
+            throw ApiException.validacion("Seleccione el departamento (unidad) del propietario.");
 
         boolean esTemporal = contrasena.isEmpty();
         String contrasenaInicial;

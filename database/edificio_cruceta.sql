@@ -151,8 +151,10 @@ CREATE TABLE IF NOT EXISTS gasto_mensual (
 
 INSERT IGNORE INTO rol (id_rol, nombre_rol) VALUES
  (1, 'ADMINISTRADOR'),
- (2, 'PROPIETARIO'),
- (3, 'RESIDENTE');
+ (2, 'PROPIETARIO');
+
+UPDATE usuario SET id_rol = 2 WHERE id_rol = 3;
+DELETE FROM rol WHERE id_rol = 3 OR UPPER(nombre_rol) = 'RESIDENTE';
 
 -- 20 departamentos distribuidos por pisos (5 pisos x 4 departamentos por piso)
 INSERT IGNORE INTO unidad (id_unidad, bloque, numero_unidad, estado) VALUES
