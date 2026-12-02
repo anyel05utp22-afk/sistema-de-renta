@@ -545,4 +545,40 @@ class SecurityFixesTest {
         verify(jdbc).update(contains("INSERT INTO detalle_cuota"), eq(101), eq(8), eq(new BigDecimal("50.00")));
         verify(jdbc, never()).update(contains("INSERT INTO detalle_cuota"), eq(102), anyInt(), any());
     }
+
+    @Test
+    void rf024_alertaMorosidadGuardaNotificacionYPropietarioLaConsultaYMarcaLeida() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CuotaService svc = new CuotaService(jdbc);
+
+        Map<String, Object> cuotaMora = new HashMap<>();
+        cuotaMora.put("id_cuota", 55);
+        cuotaMora.put("id_unidad", 11);
+        cuotaMora.put("unidad", "Piso 3 - Dpto. 303");
+        cuotaMora.put("propietario", "Patricia Nunez Ortiz");
+        cuotaMora.put("saldo", new BigDecimal("115.00"));
+        cuotaMora.put("periodo", "2026-09");
+        cuotaMora.put("fecha_vencimiento", "2026-09-30");
+        cuotaMora.put("dias_atraso", 63);
+
+        when(jdbc.queryForList(contains("WHERE x.id_cuota = ?"), eq(55))).thenReturn(List.of(cuotaMora));
+
+        Map<String, Object> res = svc.alertarMorosidad(55, 1);
+        assertEquals(true, res.get("ok"));
+        verify(jdbc).update(contains("INSERT INTO notificacion"),
+                eq(11), eq(55), eq("ALERTA_MOROSIDAD"),
+                contains("2026-09"), contains("115.00"), eq(1));
+
+        Sesion prop = new Sesion(12, "Patricia Nunez", "patricia.nunez@email.com", "PROPIETARIO", 11, "Piso 3 - Dpto. 303", false);
+        when(jdbc.queryForList(contains("FROM notificacion n"), eq(11))).thenReturn(List.of(
+                Map.of("id_notificacion", 1, "id_unidad", 11, "id_cuota", 55, "tipo", "ALERTA_MOROSIDAD",
+                        "titulo", "Alerta de morosidad — 2026-09", "mensaje", "Debe S/ 115.00", "leida", 0, "fecha_envio", "2026-12-02 10:50")
+        ));
+        Map<String, Object> band = svc.listarNotificaciones(prop);
+        assertEquals(1L, band.get("no_leidas"));
+
+        when(jdbc.update("UPDATE notificacion SET leida = 1 WHERE id_notificacion = ? AND id_unidad = ?", 1, 11)).thenReturn(1);
+        Map<String, Object> leida = svc.marcarNotificacionLeida(prop, 1);
+        assertTrue(leida.get("mensaje").toString().contains("leida"));
+    }
 }

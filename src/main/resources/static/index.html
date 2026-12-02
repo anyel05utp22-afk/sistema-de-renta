@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sistema Web "Edificio La Cruceta" - Cuotas de Mantenimiento</title>
-    <link rel="stylesheet" href="styles.css?v=20261130">
+    <link rel="stylesheet" href="styles.css?v=20261202">
 </head>
 <body>
     <div id="root"></div>
@@ -231,6 +231,8 @@ function IconoMenu({ id }) {
             return <svg {...p}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
         case "perfil":
             return <svg {...p}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;
+        case "notificaciones":
+            return <svg {...p}><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>;
         case "salir":
             return <svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>;
         default:
@@ -3171,6 +3173,95 @@ function CambiarContrasenaObligatorio({ usuario, alActualizar, alSalir }) {
     );
 }
 
+/** Vista de notificaciones de deuda y recordatorios recibidos por el propietario. */
+function NotificacionesPropietario({ datos, recargar, ir }) {
+    const [res, setRes] = useState(null);
+    const [procesando, setProcesando] = useState(false);
+
+    const marcarLeida = async (id) => {
+        setProcesando(true);
+        try {
+            await API.post(`/api/notificaciones/${id}/leer`);
+            recargar();
+        } catch (e) { setRes({ ok: false, mensaje: e.message }); }
+        setProcesando(false);
+    };
+
+    const marcarTodas = async () => {
+        setProcesando(true);
+        try {
+            const r = await API.post("/api/notificaciones/leer-todas");
+            setRes({ ok: true, titulo: "Notificaciones actualizadas", mensaje: r.mensaje });
+            recargar();
+        } catch (e) { setRes({ ok: false, mensaje: e.message }); }
+        setProcesando(false);
+    };
+
+    const lista = (datos && datos.notificaciones) || [];
+    const noLeidas = Number((datos && datos.no_leidas) || 0);
+
+    return (
+        <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+                <h2 style={{ margin: 0 }}>Mis notificaciones</h2>
+                <div className="acciones">
+                    {noLeidas > 0 && (
+                        <button type="button" className="btn blanco chico" disabled={procesando} onClick={marcarTodas}>
+                            Marcar todas como leídas ({noLeidas})
+                        </button>
+                    )}
+                    <button type="button" className="btn blanco chico" disabled={procesando} onClick={recargar}>
+                        Actualizar
+                    </button>
+                </div>
+            </div>
+            <Resultado res={res} />
+            {!datos ? <Cargando /> : lista.length === 0 ? (
+                <div className="estado-vacio">
+                    <IconoMenu id="notificaciones" />
+                    <strong>No tienes notificaciones registradas</strong>
+                    <span>Cuando la administración envíe una alerta de deuda o recordatorio de pago aparecerá aquí</span>
+                </div>
+            ) : (
+                <div>
+                    {lista.map((n) => {
+                        const esNueva = !n.leida || Number(n.leida) === 0;
+                        const esMora = n.tipo === "ALERTA_MOROSIDAD";
+                        return (
+                            <div key={n.id_notificacion} className={"notif-item" + (esNueva ? " no-leida" : "") + (esMora ? " alerta-mora" : "")}>
+                                <div className="notif-item-body">
+                                    <div className="notif-item-titulo">
+                                        <span>{n.titulo}</span>
+                                        {esNueva ? (
+                                            <span className={"badge " + (esMora ? "b-rojo" : "b-amarillo")}>Nueva</span>
+                                        ) : (
+                                            <span className="badge b-gris">Leída</span>
+                                        )}
+                                    </div>
+                                    <p className="notif-item-msg">{n.mensaje}</p>
+                                    <div className="notif-item-fecha">Enviada: {n.fecha_envio}</div>
+                                </div>
+                                <div className="acciones">
+                                    {n.id_cuota && n.estado_cuota !== "PAGADA" && (
+                                        <button type="button" className="btn chico" onClick={() => ir("registrar-pago", { idCuota: n.id_cuota })}>
+                                            Registrar pago
+                                        </button>
+                                    )}
+                                    {esNueva && (
+                                        <button type="button" className="btn chico blanco" disabled={procesando} onClick={() => marcarLeida(n.id_notificacion)}>
+                                            Marcar como leída
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function App() {
     const guardado = () => {
         try { return JSON.parse(sessionStorage.getItem("usuario")); } catch (e) { return null; }
@@ -3179,12 +3270,30 @@ function App() {
     const [vista, setVista] = useState(usuario && usuario.rol === "ADMINISTRADOR" ? "dashboard" : "estado");
     const [params, setParams] = useState(null);
     const [menuAbierto, setMenuAbierto] = useState(false);
+    const [notifs, setNotifs] = useState(null);
+
+    const esAdmin = usuario && usuario.rol === "ADMINISTRADOR";
+
+    const cargarNotifs = useCallback(() => {
+        if (!usuario || usuario.rol === "ADMINISTRADOR" || usuario.debeCambiarContrasena) {
+            setNotifs(null);
+            return;
+        }
+        API.get("/api/notificaciones").then(setNotifs).catch(() => { /* ignorar error silencioso */ });
+    }, [usuario]);
 
     useEffect(() => {
-        const limpiar = () => setUsuario(null);
+        const limpiar = () => { setUsuario(null); setNotifs(null); };
         window.addEventListener("sesion-expirada", limpiar);
         return () => window.removeEventListener("sesion-expirada", limpiar);
     }, []);
+
+    useEffect(() => {
+        if (!usuario || usuario.rol === "ADMINISTRADOR" || usuario.debeCambiarContrasena) return;
+        cargarNotifs();
+        const t = setInterval(cargarNotifs, 25000);
+        return () => clearInterval(t);
+    }, [usuario, cargarNotifs]);
 
     if (!usuario) return <Login alEntrar={(u) => {
         setUsuario(u);
@@ -3195,6 +3304,7 @@ function App() {
         try { await API.post("/api/auth/logout"); } catch (e) { /* ignorar */ }
         sessionStorage.clear();
         setUsuario(null);
+        setNotifs(null);
     };
 
     if (usuario.debeCambiarContrasena) {
@@ -3208,8 +3318,16 @@ function App() {
         />;
     }
 
-    const esAdmin = usuario.rol === "ADMINISTRADOR";
     const ir = (v, p) => { setParams(p || null); setVista(v); setMenuAbierto(false); };
+    const noLeidas = Number((notifs && notifs.no_leidas) || 0);
+    const listaNoLeidas = ((notifs && notifs.notificaciones) || []).filter((n) => !n.leida || Number(n.leida) === 0);
+
+    const marcarLeidaBanner = async (id) => {
+        try {
+            await API.post(`/api/notificaciones/${id}/leer`);
+            cargarNotifs();
+        } catch (e) { /* ignorar */ }
+    };
 
     const gruposMenu = esAdmin ? [
         {
@@ -3245,6 +3363,7 @@ function App() {
             titulo: "Mi departamento",
             items: [
                 ["estado", "Mi estado de cuenta"],
+                ["notificaciones", "Mis notificaciones"],
                 ["cuotas", "Mis cuotas"],
                 ["registrar-pago", "Registrar pago"],
                 ["pagos", "Mis pagos y constancias"],
@@ -3274,10 +3393,24 @@ function App() {
                             <div className="sub">Gestión de cuotas de mantenimiento</div>
                         </div>
                     </div>
-                    <div className="header-user-pill">
-                        <strong>{usuario.nombreCompleto}</strong>
-                        <span className="header-rol-tag">{rolTexto(usuario.rol)}</span>
-                        {usuario.unidad && <span className="header-unidad-tag">{usuario.unidad}</span>}
+                    <div className="header-der">
+                        {!esAdmin && (
+                            <button
+                                type="button"
+                                className={"btn-campana" + (noLeidas > 0 ? " tiene-alertas" : "")}
+                                onClick={() => ir("notificaciones")}
+                                aria-label={noLeidas > 0 ? `Tienes ${noLeidas} notificaciones sin leer` : "Mis notificaciones"}
+                                title={noLeidas > 0 ? `Tienes ${noLeidas} notificación(es) pendiente(s)` : "Mis notificaciones"}
+                            >
+                                <IconoMenu id="notificaciones" />
+                                {noLeidas > 0 && <span className="notif-dot">{noLeidas}</span>}
+                            </button>
+                        )}
+                        <div className="header-user-pill">
+                            <strong>{usuario.nombreCompleto}</strong>
+                            <span className="header-rol-tag">{rolTexto(usuario.rol)}</span>
+                            {usuario.unidad && <span className="header-unidad-tag">{usuario.unidad}</span>}
+                        </div>
                     </div>
                 </div>
             </header>
@@ -3290,6 +3423,9 @@ function App() {
                                 <button key={id} className={vista === id ? "activo" : ""} onClick={() => ir(id)}>
                                     <IconoMenu id={id} />
                                     <span>{texto}</span>
+                                    {id === "notificaciones" && noLeidas > 0 && (
+                                        <span className="notif-badge-menu">{noLeidas}</span>
+                                    )}
                                 </button>
                             ))}
                         </div>
@@ -3301,7 +3437,40 @@ function App() {
                 </nav>
                 <div className="main-col">
                     <main className="main">
+                        {!esAdmin && vista !== "notificaciones" && noLeidas > 0 && (
+                            <div className="notif-banner" role="alert">
+                                <div className="notif-banner-head">
+                                    <div className="notif-banner-titulo">
+                                        <IconoMenu id="notificaciones" />
+                                        <span>Tienes {noLeidas} aviso(s) de deuda de la administración</span>
+                                    </div>
+                                    <button type="button" className="btn chico blanco" onClick={() => ir("notificaciones")}>
+                                        Ver todas las notificaciones
+                                    </button>
+                                </div>
+                                {listaNoLeidas.slice(0, 3).map((n) => (
+                                    <div key={n.id_notificacion} className="notif-item no-leida alerta-mora" style={{ background: "#ffffff", marginBottom: 8 }}>
+                                        <div className="notif-item-body">
+                                            <div className="notif-item-titulo">{n.titulo}</div>
+                                            <p className="notif-item-msg">{n.mensaje}</p>
+                                            <div className="notif-item-fecha">{n.fecha_envio}</div>
+                                        </div>
+                                        <div className="acciones">
+                                            {n.id_cuota && n.estado_cuota !== "PAGADA" && (
+                                                <button type="button" className="btn chico" onClick={() => ir("registrar-pago", { idCuota: n.id_cuota })}>
+                                                    Registrar pago
+                                                </button>
+                                            )}
+                                            <button type="button" className="btn chico blanco" onClick={() => marcarLeidaBanner(n.id_notificacion)}>
+                                                Entendido
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {vista === "dashboard" && <Dashboard ir={ir} />}
+                        {vista === "notificaciones" && <NotificacionesPropietario datos={notifs} recargar={cargarNotifs} ir={ir} />}
                         {vista === "seguridad" && <AlertasSeguridad />}
                         {vista === "rendicion" && <RendicionCuentas />}
                         {vista === "movimientos" && <Movimientos />}

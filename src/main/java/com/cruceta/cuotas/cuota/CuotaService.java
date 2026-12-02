@@ -377,54 +377,183 @@ public class CuotaService {
 
     // ===================== Enviar recordatorio de cobro =====================
     public Map<String, Object> enviarRecordatorio(int idCuota) {
+        return enviarRecordatorio(idCuota, null);
+    }
+
+    @Transactional
+    public Map<String, Object> enviarRecordatorio(int idCuota, Integer idAdmin) {
         Map<String, Object> c = jdbc.queryForMap(VISTA_CUOTA + " WHERE x.id_cuota = ?", idCuota);
         if ("PAGADA".equals(c.get("estado_cuota"))) {
             throw ApiException.validacion("La cuota ya se encuentra pagada; no requiere recordatorio.");
         }
+        int idUnidad = ((Number) c.get("id_unidad")).intValue();
         String unidad = (String) c.get("unidad");
         String prop = c.get("propietario") != null ? (String) c.get("propietario") : "Propietario";
         BigDecimal saldo = (BigDecimal) c.get("saldo");
         String periodo = (String) c.get("periodo");
+        String fechaVenc = String.valueOf(c.get("fecha_vencimiento"));
+
+        String titulo = "Recordatorio de pago — " + periodo;
+        String mensaje = "La administracion le recuerda su cuota pendiente del periodo " + periodo
+                + " por S/ " + saldo + " (vencimiento: " + fechaVenc + "). Por favor registre su pago.";
+        registrarNotificacion(idUnidad, idCuota, "RECORDATORIO", titulo, mensaje, idAdmin);
+
         return Map.of("ok", true,
-                "mensaje", "Recordatorio de cobro registrado, pendiente de envio para " + prop + " (" + unidad + ") por el periodo " + periodo + " (Saldo: S/. " + saldo + ").");
+                "mensaje", "Recordatorio de cobro enviado a " + prop + " (" + unidad + ") por el periodo " + periodo + " (Saldo: S/ " + saldo + "). El propietario recibira la notificacion al ingresar.");
     }
 
     public Map<String, Object> recordatorioMasivo(String periodo) {
-        String sql = VISTA_CUOTA + " WHERE x.estado_cuota IN ('PENDIENTE', 'VENCIDA')";
+        return recordatorioMasivo(periodo, null);
+    }
+
+    @Transactional
+    public Map<String, Object> recordatorioMasivo(String periodo, Integer idAdmin) {
+        String sql = VISTA_CUOTA + " WHERE x.estado_cuota IN ('PENDIENTE', 'VENCIDA') AND x.saldo > 0";
         List<Object> p = new ArrayList<>();
         if (periodo != null && !periodo.isBlank()) {
             sql += " AND x.periodo = ?";
             p.add(periodo);
         }
+        sql += " ORDER BY x.id_unidad, x.periodo ASC";
         List<Map<String, Object>> pendientes = jdbc.queryForList(sql, p.toArray());
-        return Map.of("ok", true, "total_notificados", pendientes.size(),
-                "mensaje", "Se registraron " + pendientes.size() + " recordatorio(s) de cobro, pendientes de envio para los departamentos con saldo pendiente.");
+        Map<Integer, List<Map<String, Object>>> porUnidad = new LinkedHashMap<>();
+        for (Map<String, Object> c : pendientes) {
+            porUnidad.computeIfAbsent(((Number) c.get("id_unidad")).intValue(), k -> new ArrayList<>()).add(c);
+        }
+        for (var entry : porUnidad.entrySet()) {
+            List<Map<String, Object>> lista = entry.getValue();
+            BigDecimal suma = lista.stream().map(x -> (BigDecimal) x.get("saldo")).reduce(BigDecimal.ZERO, BigDecimal::add);
+            String periodosTxt = lista.stream().map(x -> String.valueOf(x.get("periodo"))).distinct().reduce((a, b) -> a + ", " + b).orElse("");
+            int idCuotaRef = ((Number) lista.get(0).get("id_cuota")).intValue();
+            String titulo = lista.size() == 1
+                    ? "Recordatorio de pago — " + periodosTxt
+                    : "Recordatorio de pago (" + lista.size() + " cuotas pendientes)";
+            String mensaje = "La administracion le recuerda que tiene " + lista.size()
+                    + " cuota(s) pendiente(s) (" + periodosTxt + ") por un saldo total de S/ " + suma
+                    + ". Por favor regularice su pago.";
+            registrarNotificacion(entry.getKey(), idCuotaRef, "RECORDATORIO", titulo, mensaje, idAdmin);
+        }
+        return Map.of("ok", true, "total_notificados", porUnidad.size(),
+                "mensaje", "Se enviaron notificaciones de recordatorio a " + porUnidad.size() + " departamento(s) (" + pendientes.size() + " cuota(s) pendiente(s)).");
     }
 
     // ===================== Alertar morosidad =====================
     public Map<String, Object> alertarMorosidad(Integer idCuota) {
+        return alertarMorosidad(idCuota, null);
+    }
+
+    @Transactional
+    public Map<String, Object> alertarMorosidad(Integer idCuota, Integer idAdmin) {
         if (idCuota != null) {
             List<Map<String, Object>> filas = jdbc.queryForList(VISTA_CUOTA + " WHERE x.id_cuota = ?", idCuota);
             if (filas.isEmpty()) throw ApiException.noEncontrado("La cuota solicitada no existe.");
             Map<String, Object> c = filas.get(0);
+            int idUnidad = ((Number) c.get("id_unidad")).intValue();
             String unidad = (String) c.get("unidad");
             String prop = c.get("propietario") != null ? (String) c.get("propietario") : "Propietario";
             BigDecimal saldo = (BigDecimal) c.get("saldo");
+            String periodo = String.valueOf(c.get("periodo"));
+            String fechaVenc = String.valueOf(c.get("fecha_vencimiento"));
             int dias = c.get("dias_atraso") == null ? 0 : ((Number) c.get("dias_atraso")).intValue();
             String tipoDeuda = dias > 30 ? "deuda en morosidad (" + dias + " dias de atraso)"
                     : dias > 0 ? "deuda vencida (" + dias + " dias de atraso)"
                     : "cuota pendiente";
+            String titulo = dias > 30
+                    ? "Alerta de morosidad — " + periodo
+                    : "Aviso de deuda vencida — " + periodo;
+            String mensaje = "La administracion le recuerda que mantiene una " + tipoDeuda
+                    + " correspondiente al periodo " + periodo + " por S/ " + saldo
+                    + " (vencio el " + fechaVenc + "). Por favor regularice su pago a la brevedad.";
+            registrarNotificacion(idUnidad, idCuota, "ALERTA_MOROSIDAD", titulo, mensaje, idAdmin);
             return Map.of("ok", true,
-                    "mensaje", "Alerta formal registrada, pendiente de envio para " + prop + " (" + unidad + ") por " + tipoDeuda + " de S/. " + saldo + ".");
+                    "mensaje", "Alerta de deuda enviada a " + prop + " (" + unidad + ") por " + tipoDeuda + " de S/ " + saldo + ". El propietario recibira la notificacion en su cuenta.");
         }
         List<Map<String, Object>> vencidas = morosidad();
-        long dptosUnicos = vencidas.stream().map(m -> m.get("id_unidad")).filter(Objects::nonNull).distinct().count();
         if (vencidas.isEmpty()) {
             return Map.of("ok", true, "total_alertados", 0,
                     "mensaje", "No hay departamentos con cuotas vencidas para alertar.");
         }
-        return Map.of("ok", true, "total_alertados", dptosUnicos,
-                "mensaje", "Alerta formal de morosidad registrada, pendiente de envio para " + dptosUnicos + " departamento(s) (" + vencidas.size() + " cuota(s) vencida(s)).");
+        Map<Integer, List<Map<String, Object>>> porUnidad = new LinkedHashMap<>();
+        for (Map<String, Object> v : vencidas) {
+            porUnidad.computeIfAbsent(((Number) v.get("id_unidad")).intValue(), k -> new ArrayList<>()).add(v);
+        }
+        for (var entry : porUnidad.entrySet()) {
+            List<Map<String, Object>> lista = entry.getValue();
+            BigDecimal suma = lista.stream().map(x -> (BigDecimal) x.get("saldo")).reduce(BigDecimal.ZERO, BigDecimal::add);
+            int maxDias = lista.stream().mapToInt(x -> x.get("dias_atraso") == null ? 0 : ((Number) x.get("dias_atraso")).intValue()).max().orElse(0);
+            String periodosTxt = lista.stream().map(x -> String.valueOf(x.get("periodo"))).distinct().reduce((a, b) -> a + ", " + b).orElse("");
+            int idCuotaRef = ((Number) lista.get(0).get("id_cuota")).intValue();
+            String titulo = maxDias > 30
+                    ? "Alerta formal de morosidad (" + lista.size() + " cuotas vencidas)"
+                    : "Aviso de deuda vencida (" + lista.size() + " cuotas)";
+            String mensaje = "La administracion le recuerda que registra " + lista.size()
+                    + " cuota(s) vencida(s) (" + periodosTxt + ") por un monto total de S/ " + suma
+                    + " (hasta " + maxDias + " dias de atraso). Por favor regularice su deuda a la brevedad.";
+            registrarNotificacion(entry.getKey(), idCuotaRef, "ALERTA_MOROSIDAD", titulo, mensaje, idAdmin);
+        }
+        return Map.of("ok", true, "total_alertados", porUnidad.size(),
+                "mensaje", "Alerta de morosidad enviada a " + porUnidad.size() + " departamento(s) (" + vencidas.size() + " cuota(s) vencida(s)). Los propietarios veran la notificacion al ingresar.");
+    }
+
+    // ===================== Notificaciones del propietario =====================
+    private void registrarNotificacion(int idUnidad, Integer idCuota, String tipo, String titulo, String mensaje, Integer enviadoPor) {
+        jdbc.update("""
+                INSERT INTO notificacion (id_unidad, id_cuota, tipo, titulo, mensaje, leida, fecha_envio, enviado_por)
+                VALUES (?, ?, ?, ?, ?, 0, NOW(), ?)""",
+                idUnidad, idCuota, tipo, titulo, mensaje, enviadoPor);
+    }
+
+    public Map<String, Object> listarNotificaciones(Sesion s) {
+        if (!s.tieneAccesoGestion()) {
+            if (s.idUnidad() == null) {
+                return Map.of("no_leidas", 0, "notificaciones", List.of());
+            }
+            List<Map<String, Object>> lista = jdbc.queryForList("""
+                    SELECT n.id_notificacion, n.id_unidad, n.id_cuota, n.tipo, n.titulo, n.mensaje,
+                           n.leida, DATE_FORMAT(n.fecha_envio, '%Y-%m-%d %H:%i') AS fecha_envio,
+                           c.periodo, c.estado_cuota
+                    FROM notificacion n
+                    LEFT JOIN cuota c ON c.id_cuota = n.id_cuota
+                    WHERE n.id_unidad = ?
+                    ORDER BY n.leida ASC, n.fecha_envio DESC, n.id_notificacion DESC
+                    LIMIT 50""", s.idUnidad());
+            long noLeidas = lista.stream()
+                    .filter(n -> n.get("leida") == null || ((Number) n.get("leida")).intValue() == 0)
+                    .count();
+            return Map.of("no_leidas", noLeidas, "notificaciones", lista);
+        }
+        List<Map<String, Object>> lista = jdbc.queryForList("""
+                SELECT n.id_notificacion, n.id_unidad, n.id_cuota, n.tipo, n.titulo, n.mensaje,
+                       n.leida, DATE_FORMAT(n.fecha_envio, '%Y-%m-%d %H:%i') AS fecha_envio,
+                       CONCAT(un.bloque, ' - Dpto. ', un.numero_unidad) AS unidad,
+                       c.periodo
+                FROM notificacion n
+                JOIN unidad un ON un.id_unidad = n.id_unidad
+                LEFT JOIN cuota c ON c.id_cuota = n.id_cuota
+                ORDER BY n.fecha_envio DESC, n.id_notificacion DESC
+                LIMIT 50""");
+        return Map.of("no_leidas", 0, "notificaciones", lista);
+    }
+
+    @Transactional
+    public Map<String, Object> marcarNotificacionLeida(Sesion s, int idNotificacion) {
+        int n;
+        if (!s.tieneAccesoGestion()) {
+            if (s.idUnidad() == null) throw ApiException.noEncontrado("Notificacion no encontrada.");
+            n = jdbc.update("UPDATE notificacion SET leida = 1 WHERE id_notificacion = ? AND id_unidad = ?",
+                    idNotificacion, s.idUnidad());
+        } else {
+            n = jdbc.update("UPDATE notificacion SET leida = 1 WHERE id_notificacion = ?", idNotificacion);
+        }
+        if (n == 0) throw ApiException.noEncontrado("Notificacion no encontrada.");
+        return Map.of("mensaje", "Notificacion marcada como leida.");
+    }
+
+    @Transactional
+    public Map<String, Object> marcarTodasLeidas(Sesion s) {
+        if (s.idUnidad() == null) return Map.of("actualizadas", 0, "mensaje", "Sin notificaciones pendientes.");
+        int n = jdbc.update("UPDATE notificacion SET leida = 1 WHERE id_unidad = ? AND leida = 0", s.idUnidad());
+        return Map.of("actualizadas", n, "mensaje", "Todas las notificaciones fueron marcadas como leidas.");
     }
 
     // ===================== RF-041 Dashboard administrativo =====================

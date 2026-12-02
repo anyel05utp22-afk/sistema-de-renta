@@ -87,23 +87,39 @@ public class CuotaController {
     @PostMapping("/cuotas/{id}/recordatorio")
     public Map<String, Object> recordatorio(@RequestHeader(value = "Authorization", required = false) String a,
                                             @PathVariable int id) {
-        auth.requerirAdminOJunta(a);
-        return cuotas.enviarRecordatorio(id);
+        Sesion s = auth.requerirAdminOJunta(a);
+        return cuotas.enviarRecordatorio(id, s.idUsuario());
     }
 
     @PostMapping("/cuotas/recordatorio-masivo")
     public Map<String, Object> recordatorioMasivo(@RequestHeader(value = "Authorization", required = false) String a,
                                                   @RequestParam(required = false) String periodo) {
-        auth.requerirAdminOJunta(a);
-        return cuotas.recordatorioMasivo(periodo);
+        Sesion s = auth.requerirAdminOJunta(a);
+        return cuotas.recordatorioMasivo(periodo, s.idUsuario());
     }
 
     @PostMapping("/morosidad/alertar")
     public Map<String, Object> alertarMorosidad(@RequestHeader(value = "Authorization", required = false) String a,
                                                 @RequestBody(required = false) Map<String, Object> b) {
-        auth.requerirAdminOJunta(a);
+        Sesion s = auth.requerirAdminOJunta(a);
         Integer idCuota = b != null && b.containsKey("id_cuota") ? Datos.entero(b.get("id_cuota")) : null;
-        return cuotas.alertarMorosidad(idCuota);
+        return cuotas.alertarMorosidad(idCuota, s.idUsuario());
+    }
+
+    @GetMapping("/notificaciones")
+    public Map<String, Object> notificaciones(@RequestHeader(value = "Authorization", required = false) String a) {
+        return cuotas.listarNotificaciones(auth.requerir(a));
+    }
+
+    @PostMapping("/notificaciones/{id}/leer")
+    public Map<String, Object> leerNotificacion(@RequestHeader(value = "Authorization", required = false) String a,
+                                                @PathVariable int id) {
+        return cuotas.marcarNotificacionLeida(auth.requerir(a), id);
+    }
+
+    @PostMapping("/notificaciones/leer-todas")
+    public Map<String, Object> leerTodasNotificaciones(@RequestHeader(value = "Authorization", required = false) String a) {
+        return cuotas.marcarTodasLeidas(auth.requerir(a));
     }
 
     @GetMapping("/morosidad")

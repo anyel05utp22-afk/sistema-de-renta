@@ -57,6 +57,20 @@ public class DatabaseSecurityMigrator {
                         PRIMARY KEY (periodo, id_concepto),
                         CONSTRAINT fk_gasto_concepto FOREIGN KEY (id_concepto) REFERENCES concepto_cobro(id_concepto)
                     )""");
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS notificacion (
+                        id_notificacion  INT AUTO_INCREMENT PRIMARY KEY,
+                        id_unidad        INT          NOT NULL,
+                        id_cuota         INT          NULL,
+                        tipo             VARCHAR(30)  NOT NULL DEFAULT 'ALERTA_MOROSIDAD',
+                        titulo           VARCHAR(150) NOT NULL,
+                        mensaje          VARCHAR(500) NOT NULL,
+                        leida            TINYINT(1)   NOT NULL DEFAULT 0,
+                        fecha_envio      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        enviado_por      INT          NULL,
+                        CONSTRAINT fk_notif_unidad FOREIGN KEY (id_unidad) REFERENCES unidad(id_unidad),
+                        CONSTRAINT fk_notif_cuota  FOREIGN KEY (id_cuota)  REFERENCES cuota(id_cuota) ON DELETE SET NULL
+                    )""");
         } catch (Exception e) {
             log.warn("No se pudo verificar/migrar el esquema de seguridad automaticamente: {}", e.getMessage());
         }
