@@ -8,6 +8,7 @@ import com.cruceta.cuotas.comun.CabecerasSeguridadFilter;
 import com.cruceta.cuotas.comun.Datos;
 import com.cruceta.cuotas.comun.GlobalExceptionHandler;
 import com.cruceta.cuotas.comun.LimitadorPeticiones;
+import com.cruceta.cuotas.concepto.ConceptoController;
 import com.cruceta.cuotas.cuota.CuotaService;
 import com.cruceta.cuotas.pago.PagoController;
 import com.cruceta.cuotas.pago.PagoService;
@@ -504,5 +505,44 @@ class SecurityFixesTest {
         verify(jdbc).update(contains("SET estado = 'RECHAZADA'"), eq("Comprobante no corresponde"), eq(1), eq(25));
         verify(jdbc).update(contains("SET estado_cuenta = 'ACTIVO'"), eq(18));
         verify(auth).limpiarIntentosCorreo("kevin@delgado.com");
+    }
+
+    @Test
+    void rf009_editarConceptoConPeriodoRecalculaCuotasPendientesYConservaPagadas() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AuthService auth = mock(AuthService.class);
+        when(auth.requerirAdmin(any())).thenReturn(new Sesion(1, "Admin", "admin@cruceta.com", "ADMINISTRADOR", null, null, false));
+
+        CuotaService cuotas = new CuotaService(jdbc);
+        ConceptoController ctrl = new ConceptoController(jdbc, auth, cuotas);
+
+        when(jdbc.queryForObject(contains("FROM concepto_cobro"), eq(Integer.class), eq("Ruptura de tubo (agua)"), eq(8))).thenReturn(0);
+        when(jdbc.update(contains("UPDATE concepto_cobro SET"), eq("Ruptura de tubo (agua)"), eq("COBRO"), eq(new BigDecimal("1000.00")), eq(8)))
+                .thenReturn(1);
+        when(jdbc.queryForList(contains("FROM cuota c"), eq("2026-11"))).thenReturn(List.of(
+                Map.of("id_cuota", 101, "estado_cuota", "VENCIDA", "numero_unidad", "303", "monto_pagado", BigDecimal.ZERO),
+                Map.of("id_cuota", 102, "estado_cuota", "PAGADA", "numero_unidad", "101", "monto_pagado", new BigDecimal("105.00"))
+        ));
+        when(jdbc.queryForObject("SELECT COUNT(*) FROM unidad WHERE estado = 'ACTIVA'", Integer.class)).thenReturn(20);
+        when(jdbc.queryForObject(contains("numero_unidad IN"), eq(Integer.class), any(Object[].class))).thenReturn(5);
+        when(jdbc.queryForMap(contains("WHERE x.id_cuota = ?"), eq(101))).thenReturn(Map.of(
+                "saldo", new BigDecimal("165.00"),
+                "fecha_vencimiento", "2026-11-25",
+                "monto_en_revision", BigDecimal.ZERO
+        ));
+
+        Map<String, Object> res = ctrl.editar("Bearer adm", 8, Map.of(
+                "nombre_concepto", "Ruptura de tubo (agua)",
+                "tipo_concepto", "COBRO",
+                "monto_base", "1000.00",
+                "periodo", "2026-11"
+        ));
+
+        assertEquals(1, res.get("cuotas_actualizadas"));
+        assertEquals(1, res.get("cuotas_omitidas"));
+        assertEquals(new BigDecimal("50.00"), res.get("monto_por_unidad"));
+        verify(jdbc).update(contains("INSERT INTO gasto_mensual"), eq("2026-11"), eq(8), eq(new BigDecimal("1000.00")));
+        verify(jdbc).update(contains("INSERT INTO detalle_cuota"), eq(101), eq(8), eq(new BigDecimal("50.00")));
+        verify(jdbc, never()).update(contains("INSERT INTO detalle_cuota"), eq(102), anyInt(), any());
     }
 }

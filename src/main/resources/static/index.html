@@ -1968,15 +1968,17 @@ function Unidades() {
 /** RF-009 / RF-010 / RF-011 / RF-030 Conceptos de cobro, cálculo mensual e historial de pagos de inquilinos */
 function Conceptos() {
     const [conceptos, recargarConceptos, error] = useDatos("/api/conceptos");
-    const [periodos] = useDatos("/api/cuotas/periodos");
+    const [periodos, recargarPeriodos] = useDatos("/api/cuotas/periodos");
     const [cuotas, recargarCuotas] = useDatos("/api/cuotas");
     const [pagos] = useDatos("/api/pagos");
 
-    // Formulario de nuevo concepto
+    // Formulario de nuevo concepto y modal de edicion
     const vacio = { id_concepto: null, nombre_concepto: "", tipo_concepto: "COBRO", monto_base: "" };
     const [f, setF] = useState(vacio);
+    const [editando, setEditando] = useState(null); // {id_concepto, nombre_concepto, tipo_concepto, monto_base, periodo, error, enviando}
     const [filtroTipo, setFiltroTipo] = useState("");
     const [res, setRes] = useState(null);
+    const [resCatalogo, setResCatalogo] = useState(null);
 
     // Calculo y generacion mensual
     const sig = new Date(); sig.setMonth(sig.getMonth() + 1);
@@ -1987,8 +1989,21 @@ function Conceptos() {
     const [enviando, setEnviando] = useState(false);
 
     // Historial de pagos por mes e inquilino
-    const [mesHistorial, setMesHistorial] = useState("2026-10");
+    const [mesHistorial, setMesHistorial] = useState("");
     const [busquedaInquilino, setBusquedaInquilino] = useState("");
+
+    useEffect(() => {
+        if (periodos && periodos.length > 0 && !mesHistorial) {
+            setMesHistorial(periodos[0]);
+        }
+    }, [periodos]);
+
+    useEffect(() => {
+        if (!editando) return;
+        const onKey = (e) => { if (e.key === "Escape" && !editando.enviando) setEditando(null); };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [editando]);
 
     // Por defecto se propone el monto base de cada concepto
     useEffect(() => {
@@ -2009,11 +2024,57 @@ function Conceptos() {
 
     const guardarConcepto = async (e) => {
         e.preventDefault();
+        setResCatalogo(null);
         try {
-            const r = f.id_concepto ? await API.put(`/api/conceptos/${f.id_concepto}`, f) : await API.post("/api/conceptos", f);
-            setRes({ ok: true, titulo: "¡Concepto guardado!", mensaje: r.mensaje });
-            setF(vacio); recargarConceptos();
-        } catch (er) { setRes({ ok: false, mensaje: er.message }); }
+            const r = await API.post("/api/conceptos", f);
+            setResCatalogo({ ok: true, titulo: "Concepto registrado", mensaje: r.mensaje });
+            setF(vacio);
+            recargarConceptos();
+        } catch (er) { setResCatalogo({ ok: false, mensaje: er.message }); }
+    };
+
+    const abrirEdicion = (k) => {
+        const periodoDefecto = (periodos && periodos.length > 0) ? periodos[0] : "";
+        setEditando({
+            id_concepto: k.id_concepto,
+            nombre_concepto: k.nombre_concepto || "",
+            tipo_concepto: k.tipo_concepto || "COBRO",
+            monto_base: k.monto_base !== undefined && k.monto_base !== null ? String(k.monto_base) : "",
+            periodo: periodoDefecto,
+            error: null,
+            enviando: false,
+        });
+    };
+
+    const guardarEdicion = async (e) => {
+        e.preventDefault();
+        if (!editando) return;
+        if (!editando.nombre_concepto.trim()) {
+            setEditando((x) => ({ ...x, error: "Ingrese el nombre del concepto." }));
+            return;
+        }
+        if (editando.monto_base === "" || isNaN(Number(editando.monto_base)) || Number(editando.monto_base) < 0) {
+            setEditando((x) => ({ ...x, error: "Ingrese un monto referencial válido (mayor o igual a 0)." }));
+            return;
+        }
+        setEditando((x) => ({ ...x, enviando: true, error: null }));
+        try {
+            const payload = {
+                nombre_concepto: editando.nombre_concepto.trim(),
+                tipo_concepto: editando.tipo_concepto,
+                monto_base: editando.monto_base,
+            };
+            if (editando.periodo) payload.periodo = editando.periodo;
+            const r = await API.put(`/api/conceptos/${editando.id_concepto}`, payload);
+            setEditando(null);
+            setCalculo(null);
+            setResCatalogo({ ok: true, titulo: "Concepto actualizado", mensaje: r.mensaje });
+            recargarConceptos();
+            recargarCuotas();
+            recargarPeriodos();
+        } catch (er) {
+            setEditando((x) => x ? { ...x, enviando: false, error: er.message } : x);
+        }
     };
 
     const listaGastos = () => Object.keys(gastos).map((id) => ({ id_concepto: Number(id), monto: gastos[id] }));
@@ -2033,8 +2094,9 @@ function Conceptos() {
         try {
             const r = await API.post("/api/cuotas/generar", { periodo: periodoGen, fecha_vencimiento: vencimiento, gastos: listaGastos() });
             setCalculo(r);
-            setRes({ ok: true, titulo: "¡Cuotas Generadas y Notificadas!", mensaje: r.mensaje });
+            setRes({ ok: true, titulo: "Cuotas generadas y notificadas", mensaje: r.mensaje });
             recargarCuotas();
+            recargarPeriodos();
         } catch (e) {
             setRes({ ok: false, titulo: "¡No se pudo generar la cuota!", mensaje: e.message });
         }
@@ -2143,9 +2205,9 @@ function Conceptos() {
 
             {/* 2. HISTORIAL DE PAGOS DE LOS ANTERIORES MESES POR INQUILINO Y SUMA DEL MES */}
             <div className="card">
-                <h2>Historial de pagos de inquilinos de anteriores meses</h2>
+                <h2>Historial de pagos por mes e inquilino</h2>
                 <p style={{ color: "#475569", margin: "4px 0 14px 0" }}>
-                    Registro histórico y detalle de los pagos realizados por cada inquilino / propietario según los datos del edificio (Agosto, Septiembre y Octubre 2026).
+                    Detalle de las cuotas emitidas y los pagos realizados por cada inquilino / propietario según el periodo seleccionado.
                 </p>
 
                 <div className="barra">
@@ -2194,15 +2256,15 @@ function Conceptos() {
                                 <th>Periodo</th>
                                 <th>Departamento</th>
                                 <th>Inquilino / Propietario</th>
-                                <th className="num">Cuota (S/.)</th>
-                                <th className="num">Pagado (S/.)</th>
-                                <th>Medio de Pago</th>
-                                <th>N° Operación / Voucher</th>
-                                <th>Estado</th>
+                                <th className="num">Cuota</th>
+                                <th className="num">Pagado</th>
+                                <th>Medio de pago</th>
+                                <th>N° operación</th>
+                                <th className="col-estado">Estado</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {cuotasHistFiltradas.length === 0 && <FilaVacia cols={8} texto="No hay registros para el mes seleccionado." />}
+                            {cuotasHistFiltradas.length === 0 && <FilaVacia cols={8} texto="No hay registros para el mes seleccionado" />}
                             {cuotasHistFiltradas.map((c) => {
                                 const p = mapaPagos[c.id_cuota];
                                 return (
@@ -2210,15 +2272,15 @@ function Conceptos() {
                                         <td><b>{periodoTexto(c.periodo)}</b></td>
                                         <td>{c.unidad}</td>
                                         <td>{c.propietario || <i>Sin asignar</i>}</td>
-                                        <td className="num">{Number(c.monto_total).toFixed(2)}</td>
-                                        <td className="num" style={{ fontWeight: "bold", color: Number(c.monto_pagado) > 0 ? "#16a34a" : "#64748b" }}>
-                                            {Number(c.monto_pagado).toFixed(2)}
+                                        <td className="num">{soles(c.monto_total)}</td>
+                                        <td className="num" style={{ fontWeight: 600, color: Number(c.monto_pagado) > 0 ? "#047857" : "#64748b" }}>
+                                            {soles(c.monto_pagado)}
                                         </td>
                                         <td>{p && p.metodo_pago ? p.metodo_pago : (c.estado_cuota === "PAGADA" ? "EFECTIVO" : "-")}</td>
                                         <td>{p && p.nro_operacion ? p.nro_operacion : "-"}</td>
-                                        <td>
+                                        <td className="col-estado">
                                             {Number(c.monto_en_revision) > 0 ? (
-                                                <span className="badge b-amarillo">En revisión</span>
+                                                <span className="badge b-azul">En revisión</span>
                                             ) : (
                                                 <Estado valor={c.estado_cuota} diasAtraso={c.dias_atraso} condicionDeuda={c.condicion_deuda} />
                                             )}
@@ -2233,29 +2295,30 @@ function Conceptos() {
 
             {/* 3. CATALOGO Y CONFIGURACION DE CONCEPTOS DE COBRO */}
             <div className="card">
-                <h2>{f.id_concepto ? "Editar concepto de cobro" : "Nuevo concepto de cobro (RF-030)"}</h2>
+                <h2>Nuevo concepto de cobro</h2>
+                <Resultado res={resCatalogo} />
                 <form onSubmit={guardarConcepto} className="grid3">
-                    <Campo label="Nombre del concepto:"><input value={f.nombre_concepto} placeholder="ej. Vigilancia, Agua, Limpieza..." onChange={(e) => setF({ ...f, nombre_concepto: e.target.value })} /></Campo>
-                    <Campo label="Tipo de concepto (RF-030):">
+                    <Campo label="Nombre del concepto" requerido><input value={f.nombre_concepto} placeholder="Ej. Vigilancia, Agua, Limpieza..." onChange={(e) => setF({ ...f, nombre_concepto: e.target.value })} /></Campo>
+                    <Campo label="Tipo de concepto" requerido>
                         <select value={f.tipo_concepto} onChange={(e) => setF({ ...f, tipo_concepto: e.target.value })}>
-                            <option value="COBRO">COBRO (Cuota ordinaria)</option>
-                            <option value="INGRESO">INGRESO (Aporte / Ingreso edificio)</option>
-                            <option value="EGRESO">EGRESO (Gasto / Pago de servicio)</option>
-                            <option value="FIJO">FIJO (Mismo monto mensual)</option>
-                            <option value="VARIABLE">VARIABLE (Según consumo mensual)</option>
+                            <option value="COBRO">Cobro (cuota ordinaria)</option>
+                            <option value="INGRESO">Ingreso (aporte edificio)</option>
+                            <option value="EGRESO">Egreso (gasto de servicio)</option>
+                            <option value="FIJO">Fijo (monto mensual estable)</option>
+                            <option value="VARIABLE">Variable (según consumo)</option>
                         </select>
                     </Campo>
-                    <Campo label="Gasto mensual referencial (S/.):"><input type="number" step="0.01" value={f.monto_base} onChange={(e) => setF({ ...f, monto_base: e.target.value })} /></Campo>
+                    <Campo label="Gasto mensual referencial (S/)" requerido><input type="number" step="0.01" min="0" value={f.monto_base} onChange={(e) => setF({ ...f, monto_base: e.target.value })} /></Campo>
                     <div className="full acciones">
-                        <button className="btn verde">Guardar concepto</button>
-                        {f.id_concepto && <button type="button" className="btn gris" onClick={() => setF(vacio)}>Cancelar</button>}
+                        <button className="btn">Guardar concepto</button>
                     </div>
                 </form>
             </div>
             <div className="card">
                 <h2>Catálogo de conceptos configurados</h2>
+                <Resultado res={resCatalogo} />
                 <div className="barra">
-                    <Campo label="Filtrar por tipo:">
+                    <Campo label="Filtrar por tipo">
                         <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
                             <option value="">Todos los tipos</option>
                             <option value="COBRO">Cobro</option>
@@ -2268,20 +2331,107 @@ function Conceptos() {
                 </div>
                 <div className="tabla-responsive">
                     <table>
-                        <thead><tr><th>Concepto</th><th>Tipo de Concepto</th><th className="num">Gasto referencial (edificio)</th><th>Acciones</th></tr></thead>
+                        <thead><tr><th>Concepto</th><th>Tipo de concepto</th><th className="num">Gasto referencial (edificio)</th><th>Acciones</th></tr></thead>
                         <tbody>
+                            {conceptosFiltrados.length === 0 && <FilaVacia cols={4} texto="No hay conceptos con el filtro seleccionado" />}
                             {conceptosFiltrados.map((k) => (
                                 <tr key={k.id_concepto}>
                                     <td><b>{k.nombre_concepto}</b></td>
                                     <td><span className="badge b-azul">{k.tipo_concepto}</span></td>
                                     <td className="num">{soles(k.monto_base)}</td>
-                                    <td><button className="btn chico blanco" onClick={() => { setF({ ...k }); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }}>Editar</button></td>
+                                    <td>
+                                        <button type="button" className="btn chico blanco" onClick={() => abrirEdicion(k)}>
+                                            Editar
+                                        </button>
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
                     </table>
                 </div>
             </div>
+
+            {editando && (() => {
+                const esVig = (editando.nombre_concepto || "").toLowerCase().includes("vigilancia");
+                const divEst = esVig ? 15 : 20;
+                const numMonto = Number(editando.monto_base);
+                const estUnidad = !isNaN(numMonto) && numMonto >= 0 ? (numMonto / divEst) : null;
+                const modal = (
+                    <div className="modal-backdrop" onClick={() => !editando.enviando && setEditando(null)} role="dialog" aria-modal="true" aria-label="Editar concepto de cobro">
+                        <div className="modal-box" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+                            <div className="modal-head">
+                                <h3>Editar concepto de cobro</h3>
+                                <button type="button" className="btn chico blanco" disabled={editando.enviando} onClick={() => setEditando(null)}>Cerrar</button>
+                            </div>
+                            <form onSubmit={guardarEdicion} className="modal-body" style={{ textAlign: "left", background: "#ffffff", padding: 20 }}>
+                                {editando.error && <Alerta tipo="error" titulo="No se pudo guardar">{editando.error}</Alerta>}
+                                <div className="grid">
+                                    <Campo label="Nombre del concepto" className="full" requerido>
+                                        <input
+                                            autoFocus
+                                            value={editando.nombre_concepto}
+                                            disabled={editando.enviando}
+                                            onChange={(e) => setEditando({ ...editando, nombre_concepto: e.target.value, error: null })}
+                                        />
+                                    </Campo>
+                                    <Campo label="Tipo de concepto" requerido>
+                                        <select
+                                            value={editando.tipo_concepto}
+                                            disabled={editando.enviando}
+                                            onChange={(e) => setEditando({ ...editando, tipo_concepto: e.target.value, error: null })}
+                                        >
+                                            <option value="COBRO">Cobro</option>
+                                            <option value="INGRESO">Ingreso</option>
+                                            <option value="EGRESO">Egreso</option>
+                                            <option value="FIJO">Fijo</option>
+                                            <option value="VARIABLE">Variable</option>
+                                        </select>
+                                    </Campo>
+                                    <Campo
+                                        label="Gasto mensual del edificio (S/)"
+                                        requerido
+                                        ayuda={estUnidad !== null
+                                            ? `Aprox. ${soles(estUnidad)} por dpto. (${esVig ? "15 dptos. con vigilancia" : "20 dptos. activos"})`
+                                            : "Ingresa un monto mayor o igual a 0"}
+                                    >
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            value={editando.monto_base}
+                                            disabled={editando.enviando}
+                                            onChange={(e) => setEditando({ ...editando, monto_base: e.target.value, error: null })}
+                                        />
+                                    </Campo>
+                                    <Campo
+                                        label="Actualizar cuotas de inquilinos del mes"
+                                        className="full"
+                                        ayuda="Recalcula automáticamente lo que deben pagar los inquilinos con cuotas pendientes en ese mes. Las cuotas ya pagadas se mantienen intactas."
+                                    >
+                                        <select
+                                            value={editando.periodo}
+                                            disabled={editando.enviando}
+                                            onChange={(e) => setEditando({ ...editando, periodo: e.target.value })}
+                                        >
+                                            {(periodos || []).map((p) => (
+                                                <option key={p} value={p}>Aplicar ajuste en {periodoTexto(p)}</option>
+                                            ))}
+                                            <option value="">Solo actualizar catálogo (no modificar cuotas ya emitidas)</option>
+                                        </select>
+                                    </Campo>
+                                </div>
+                                <div className="acciones" style={{ marginTop: 18, justifyContent: "flex-end" }}>
+                                    <button type="button" className="btn blanco" disabled={editando.enviando} onClick={() => setEditando(null)}>Cancelar</button>
+                                    <button type="submit" className="btn" disabled={editando.enviando}>
+                                        {editando.enviando ? "Guardando..." : (editando.periodo ? "Guardar y ajustar cuotas" : "Guardar cambios")}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                );
+                return ReactDOM.createPortal ? ReactDOM.createPortal(modal, document.body) : modal;
+            })()}
         </div>
     );
 }

@@ -237,6 +237,77 @@ public class CuotaService {
         return r;
     }
 
+    // ===================== Ajuste de concepto en cuotas de un periodo =====================
+    @Transactional
+    public Map<String, Object> ajustarConceptoEnPeriodo(int idConcepto, String nombreConcepto,
+                                                        BigDecimal montoEdificio, String periodo) {
+        if (periodo == null || !periodo.matches("\\d{4}-(0[1-9]|1[0-2])"))
+            throw ApiException.validacion("Seleccione un periodo de cobro valido.");
+        if (montoEdificio == null || montoEdificio.signum() < 0)
+            throw ApiException.validacion("El monto del concepto no puede ser negativo.");
+
+        List<Map<String, Object>> cuotasMes = jdbc.queryForList("""
+                SELECT c.id_cuota, c.estado_cuota, un.numero_unidad,
+                       COALESCE((SELECT SUM(p.monto_pagado) FROM pago p WHERE p.id_cuota = c.id_cuota AND p.estado_pago = 'VALIDADO'), 0) AS monto_pagado
+                FROM cuota c
+                JOIN unidad un ON un.id_unidad = c.id_unidad
+                WHERE c.periodo = ?""", periodo);
+
+        if (cuotasMes.isEmpty()) {
+            return Map.of("periodo", periodo, "actualizadas", 0, "omitidas_pagadas", 0,
+                    "monto_por_unidad", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        }
+
+        int unidades = unidadesActivas();
+        if (unidades == 0) throw ApiException.validacion("No hay departamentos activos para repartir el gasto.");
+        boolean vig = esVigilancia(nombreConcepto);
+        int exonerados = exoneradosVigilanciaActivos();
+        int divisor = vig ? Math.max(1, unidades - exonerados) : unidades;
+        BigDecimal porUnidad = montoEdificio.divide(BigDecimal.valueOf(divisor), 2, RoundingMode.HALF_UP);
+
+        if (montoEdificio.signum() == 0) {
+            jdbc.update("DELETE FROM gasto_mensual WHERE periodo = ? AND id_concepto = ?", periodo, idConcepto);
+        } else {
+            jdbc.update("""
+                    INSERT INTO gasto_mensual (periodo, id_concepto, monto) VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE monto = VALUES(monto)""", periodo, idConcepto, montoEdificio);
+        }
+
+        int actualizadas = 0, omitidasPagadas = 0;
+        for (Map<String, Object> q : cuotasMes) {
+            int idCuota = ((Number) q.get("id_cuota")).intValue();
+            String estado = String.valueOf(q.get("estado_cuota"));
+            BigDecimal pagado = q.get("monto_pagado") instanceof BigDecimal bd
+                    ? bd
+                    : new BigDecimal(String.valueOf(q.get("monto_pagado")));
+            if ("PAGADA".equals(estado) || pagado.signum() > 0) {
+                omitidasPagadas++;
+                continue;
+            }
+            String numUnidad = String.valueOf(q.get("numero_unidad"));
+            BigDecimal montoUnidad = (vig && EXONERADOS_VIGILANCIA.contains(numUnidad))
+                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                    : porUnidad;
+            if (montoEdificio.signum() == 0) {
+                jdbc.update("DELETE FROM detalle_cuota WHERE id_cuota = ? AND id_concepto = ?", idCuota, idConcepto);
+            } else {
+                jdbc.update("""
+                        INSERT INTO detalle_cuota (id_cuota, id_concepto, monto_concepto) VALUES (?, ?, ?)
+                        ON DUPLICATE KEY UPDATE monto_concepto = VALUES(monto_concepto)""",
+                        idCuota, idConcepto, montoUnidad);
+            }
+            actualizarEstado(idCuota);
+            actualizadas++;
+        }
+
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("periodo", periodo);
+        r.put("actualizadas", actualizadas);
+        r.put("omitidas_pagadas", omitidasPagadas);
+        r.put("monto_por_unidad", porUnidad);
+        return r;
+    }
+
     // ===================== RF-015 Editar cuota =====================
     @Transactional
     public Map<String, Object> editar(int idCuota, String fechaVenc, List<Map<String, Object>> detalles) {
